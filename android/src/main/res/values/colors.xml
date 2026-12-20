@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Stil C: ruhiges Grün, weiche Flächen, heller Hintergrund -->
+    <color name="stil_gruen">#1E6B3B</color>
+    <color name="stil_held">#CDEBD5</color>
+    <color name="stil_konto">#FFE9B8</color>
+    <color name="stil_hintergrund">#F6F8F3</color>
+    <color name="stil_text">#1B2A20</color>
+    <color name="icon_hintergrund">#0B3D86</color>
+</resources>

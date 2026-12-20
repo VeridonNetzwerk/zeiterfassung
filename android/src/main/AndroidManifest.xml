@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Klartext erlaubt, damit der Server im eigenen LAN (http://192.168.…) erreichbar ist;
+         die App warnt bei unsicheren Adressen (siehe ServerUrlCheck). https bleibt empfohlen. -->
+    <application
+        android:name=".App"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
+        android:theme="@style/Theme.Zeiterfassung">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Zeiterfassung">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Laufende Schicht: Vordergrunddienst mit dauerhafter Benachrichtigung -->
+        <service
+            android:name=".service.ShiftService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Dauerhafte Benachrichtigung ueber eine laufende Schicht (Stempeluhr) mit Erinnerung." />
+        </service>
+
+        <!-- Klick auf den Widget-Button: direkt stempeln -->
+        <receiver
+            android:name=".widget.WidgetActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="de.zeiterfassung.WIDGET_CLOCK_IN" />
+                <action android:name="de.zeiterfassung.WIDGET_CLOCK_OUT" />
+                <action android:name="de.zeiterfassung.WIDGET_TOGGLE_PAUSE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Homescreen-Widget (Glance) -->
+        <receiver
+            android:name=".widget.ShiftWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+
+        <!-- Nach dem Neustart: periodischen Sync neu starten -->
+        <receiver
+            android:name=".sync.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

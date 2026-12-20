@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App icon: white clock ring with a teal progress arc on dark blue (adaptive icon foreground) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX="0.82" android:scaleY="0.82" android:pivotX="54" android:pivotY="54">
+        <path
+            android:strokeColor="#26B3B8"
+            android:strokeWidth="5.5"
+            android:strokeLineCap="round"
+            android:pathData="M54,23 A31,31 0 0,1 80.85,69.5" />
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="6"
+            android:pathData="M54,32 A22,22 0 1,1 53.99,32 Z" />
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="5.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M54,39 L54,54 L64.4,60" />
+    </group>
+</vector>

@@ -1,0 +1,30 @@
+# Zeiterfassung – server and web interface in one container.
+#
+# ZimaOS: Compose -> new project -> paste this file.
+# The data (database and daily backups) lives in ./data on the host.
+#
+# GitHub Actions builds the image on ghcr.io (see .github/workflows/release.yml);
+# it exists after the first tag push (for example v1.0.0). Alternatively,
+# uncomment "build: ." to build the image on the server (the whole repository
+# must be on the server then). If you fork the project, replace
+# "veridonnetzwerk" with your own GitHub name (lowercase).
+services:
+  zeiterfassung:
+    image: ghcr.io/veridonnetzwerk/zeiterfassung:latest
+    # build: .
+    restart: unless-stopped
+    ports:
+      # Change the host port on the left if 8080 is already taken.
+      - "8080:8080"
+    environment:
+      ZE_PORT: "8080"
+      ZE_TIMEZONE: "Europe/Berlin"
+      ZE_BACKUP_KEEP: "30"     # number of daily backups to keep
+      ZE_BACKUP_HOUR: "3"      # hour of the daily backup (0–23)
+      # Optional bootstrap user for the very first setup. Otherwise, whoever
+      # opens the web interface first becomes the only user.
+      # You can remove these two lines afterwards.
+      # ZE_ADMIN_USER: "admin"
+      # ZE_ADMIN_PASSWORD: "replace-with-something-secure"
+    volumes:
+      - ./data:/data

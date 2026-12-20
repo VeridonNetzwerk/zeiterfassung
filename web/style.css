@@ -1,0 +1,963 @@
+/* =====================================================================
+   Zeiterfassung – Webinterface
+   Stil C (Material-You-artig): weiche Flächen, runde Knöpfe, ruhiges Grün.
+   Mobil-first: das linke Menü wird auf schmalen Bildschirmen zur Top-Leiste.
+   ===================================================================== */
+
+:root {
+  /* Farbwelt aus den freigegebenen Entwürfen (Variante C) */
+  --bg: #F6F8F3;
+  --text: #1B2A20;
+  --muted: rgba(27, 42, 32, 0.62);
+  --green: #1E6B3B;
+  --green-soft: #CDEBD5;   /* Hero-/Kartenfläche in Grün */
+  --green-tint: #E8EFE6;   /* Seitenleiste, Leisten */
+  --yellow: #E9B949;
+  --yellow-soft: #FFE9B8;  /* Konto-Kachel */
+  --red: #B3261E;
+  --red-soft: #F9DEDC;
+  --surface: #FFFFFF;
+  --line: #EEF2EC;
+  --border: #D7E0D6;
+  --on-green: #FFFFFF;
+  --yellow-text: #7A5B00;
+  --hover: var(--hover);
+  --backdrop: rgba(27, 42, 32, 0.35);
+
+  /* Formen und Schatten: weiche Ecken, runde Knöpfe, ruhige Schatten */
+  --radius-karte: 20px;
+  --radius-hero: 26px;
+  --radius-knopf: 18px;
+  --radius-feld: 14px;
+  --radius-chip: 999px;
+  --schatten: 0 1px 2px rgba(27, 42, 32, 0.05), 0 8px 22px rgba(27, 42, 32, 0.06);
+
+  --sidebar-breite: 224px;
+}
+
+/* Dunkles Design: fest gewählt oder „wie das System“ */
+html[data-theme="dark"] {
+  --bg: #0F1511;
+  --text: #DEE5DC;
+  --muted: rgba(222, 229, 220, 0.62);
+  --green: #8FD3A6;
+  --green-soft: #1F4A30;
+  --green-tint: #172019;
+  --yellow: #E9B949;
+  --yellow-soft: #4A3B12;
+  --yellow-text: #FFDF99;
+  --red: #FFB4AB;
+  --red-soft: #5C1A15;
+  --surface: #19211B;
+  --line: #243027;
+  --border: #3A463D;
+  --on-green: #00391C;
+  --hover: rgba(255, 255, 255, 0.06);
+  --backdrop: rgba(0, 0, 0, 0.55);
+  --schatten: 0 1px 2px rgba(0, 0, 0, 0.3);
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] {
+    --bg: #0F1511;
+    --text: #DEE5DC;
+    --muted: rgba(222, 229, 220, 0.62);
+    --green: #8FD3A6;
+    --green-soft: #1F4A30;
+    --green-tint: #172019;
+    --yellow: #E9B949;
+    --yellow-soft: #4A3B12;
+    --yellow-text: #FFDF99;
+    --red: #FFB4AB;
+    --red-soft: #5C1A15;
+    --surface: #19211B;
+    --line: #243027;
+    --border: #3A463D;
+    --on-green: #00391C;
+    --hover: rgba(255, 255, 255, 0.06);
+    --backdrop: rgba(0, 0, 0, 0.55);
+    --schatten: 0 1px 2px rgba(0, 0, 0, 0.3);
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+/* Zahlenbündig ausrichten (wie in den Entwürfen: tabular-nums) */
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* Sichtbarer Fokus für Tastaturbedienung */
+:focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ---------- Anmeldung / Ersteinrichtung ---------- */
+
+.auth {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.auth-karte {
+  width: 100%;
+  max-width: 400px;
+  background: var(--surface);
+  border-radius: var(--radius-hero);
+  box-shadow: var(--schatten);
+  padding: 28px 26px;
+}
+
+.auth-logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 22px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.auth-logo .marke,
+.app_hinweis_kopf .marke {
+  width: 34px;
+  height: 34px;
+  display: block;
+}
+
+.auth h1 { font-size: 20px; margin: 14px 0 4px; }
+.auth .hint { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+
+/* ---------- App-Gerüst: links Menü, rechts Inhalt ---------- */
+
+.shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.seitenleiste {
+  width: var(--sidebar-breite);
+  flex-shrink: 0;
+  background: var(--green-tint);
+  padding: 20px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+
+.logo {
+  font-weight: 700;
+  font-size: 16px;
+  padding: 2px 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.logo .marke {
+  width: 26px;
+  height: 26px;
+  display: block;
+}
+
+.seitenleiste nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+
+.seitenleiste nav a {
+  padding: 9px 12px;
+  border-radius: var(--radius-knopf);
+  color: inherit;
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.seitenleiste nav a:hover { background: var(--hover); }
+.seitenleiste nav a.aktiv {
+  background: var(--green-soft);
+  font-weight: 600;
+}
+
+.seitenleiste .unten {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.benutzer {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 0 8px;
+}
+
+/* Globaler Hinweis oben: „Alle Daten auf dem Server“ oder Fehler */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  padding: 10px 22px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.status .punkt {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--green);
+  flex-shrink: 0;
+}
+
+.status.fehler { color: var(--red); }
+.status.fehler .punkt { background: var(--red); }
+
+/* ---------- Hauptbereich ---------- */
+
+.inhalt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.haupt {
+  flex: 1;
+  min-width: 0;
+  padding: 22px 24px 48px;
+  max-width: 1060px;
+}
+
+.seitenkopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.seitenkopf h1 {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0;
+}
+
+/* Monats-/Jahresnavigation mit runden Pfeilköpfen */
+.umnavigator {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.umnavigator .titel {
+  font-size: 17px;
+  font-weight: 600;
+  min-width: 150px;
+  text-align: center;
+}
+
+.pfeil {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--green-tint);
+  border: none;
+  color: var(--text);
+  font-size: 15px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.pfeil:hover { background: var(--green-soft); }
+
+/* ---------- Karten ---------- */
+
+.karte {
+  background: var(--surface);
+  border-radius: var(--radius-karte);
+  box-shadow: var(--schatten);
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+
+.karte > h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0 0 10px;
+}
+
+.karte .unter { color: var(--muted); font-size: 12.5px; margin: 4px 0 0; }
+
+.karte-gruen { background: var(--green-soft); }
+.karte-gelb { background: var(--yellow-soft); }
+
+/* Kachel-Reihe (Übersicht, Konto) */
+.kacheln {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.kachel {
+  background: var(--surface);
+  border-radius: var(--radius-karte);
+  box-shadow: var(--schatten);
+  padding: 14px 16px;
+}
+
+.kachel small {
+  font-size: 12px;
+  color: var(--muted);
+  display: block;
+}
+
+.kachel b {
+  font-size: 23px;
+  font-weight: 600;
+  display: block;
+  margin-top: 2px;
+}
+
+.kachel .zusatz { font-size: 12px; color: var(--muted); }
+.kachel.gelb { background: var(--yellow-soft); }
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--green);
+  color: var(--on-green);
+  border: none;
+  border-radius: var(--radius-knopf);
+  padding: 9px 16px;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.btn:hover { filter: brightness(1.12); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+
+.btn-weise {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.btn-weise:hover { background: var(--green-tint); filter: none; }
+
+.btn-gefahr {
+  background: var(--red-soft);
+  color: var(--red);
+  border: none;
+}
+
+.btn-gefahr:hover { filter: brightness(0.97); }
+
+.btn-klein {
+  padding: 5px 12px;
+  font-size: 12.5px;
+  border-radius: var(--radius-chip);
+}
+
+/* ---------- Formulare ---------- */
+
+.feld {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.feld label { font-size: 12.5px; font-weight: 600; }
+
+.feld input,
+.feld select,
+.feld textarea {
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-feld);
+  padding: 9px 12px;
+  width: 100%;
+}
+
+.feld input:focus,
+.feld select:focus,
+.feld textarea:focus {
+  outline: none;
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(30, 107, 59, 0.15);
+}
+
+.feld .hinweis { font-size: 12px; color: var(--muted); }
+
+.feld-reihe {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.fehler_box {
+  background: var(--red-soft);
+  color: var(--red);
+  border-radius: var(--radius-feld);
+  padding: 10px 14px;
+  font-size: 13.5px;
+  margin-bottom: 12px;
+}
+
+.ok_box {
+  background: var(--green-soft);
+  color: var(--green);
+  border-radius: var(--radius-feld);
+  padding: 10px 14px;
+  font-size: 13.5px;
+  margin-bottom: 12px;
+}
+
+.warn_box {
+  background: var(--yellow-soft);
+  border-radius: var(--radius-feld);
+  padding: 10px 14px;
+  font-size: 13.5px;
+  margin-bottom: 12px;
+}
+
+/* ---------- Tabellen ---------- */
+
+.tabelle_wrap {
+  background: var(--surface);
+  border-radius: var(--radius-karte);
+  box-shadow: var(--schatten);
+  overflow-x: auto;
+  margin-bottom: 14px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+th, td {
+  text-align: left;
+  padding: 9px 12px;
+  white-space: nowrap;
+}
+
+th {
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+tr + tr td { border-top: 1px solid var(--line); }
+
+td.zahl, th.zahl { text-align: right; }
+
+td a { color: inherit; text-decoration: none; font-weight: 600; }
+td a:hover { color: var(--green); }
+
+.ok { color: var(--green); font-weight: 600; }
+.warn { color: var(--red); font-weight: 600; }
+.gedaempft { color: var(--muted); }
+
+/* ---------- Balkendiagramm (reines CSS, ohne Chart-Lib) ---------- */
+
+.balken_chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  height: 150px;
+  position: relative;
+  padding: 0 4px;
+  margin-top: 12px;
+}
+
+/* Gestrichelte Grenzlinie (Auszahlungsgrenze) */
+.grenzlinie {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 2px dashed var(--green);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.grenzlinie span {
+  position: absolute;
+  right: 0;
+  top: -18px;
+  font-size: 11px;
+  color: var(--green);
+  font-weight: 600;
+}
+
+.balken_saeule {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+  height: 100%;
+}
+
+.balken_stapel { display: flex; flex-direction: column; justify-content: flex-end; }
+
+.balken_stapel .konto {
+  background: var(--yellow);
+  border-radius: 6px 6px 0 0;
+}
+
+.balken_stapel .ausgezahlt { background: var(--green); }
+
+.balken_stapel.einzig .ausgezahlt { border-radius: 6px 6px 0 0; }
+
+.balken_saeule.laeuft .balken_stapel { opacity: 0.45; }
+
+.balken_label {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  margin-top: 5px;
+}
+
+.legende {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 10px;
+}
+
+.legende i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  margin-right: 5px;
+}
+
+/* Geteilter Balken im Monatsblatt: grün = auszahlbar, gelb = aufs Konto */
+.geteilt {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--surface);
+  display: flex;
+  overflow: hidden;
+  margin: 8px 0 8px;
+  position: relative;
+}
+
+.geteilt .gruen { background: var(--green); }
+.geteilt .gelb { background: var(--yellow); flex: 1; }
+
+.geteilt .grenze {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  border-left: 2px dashed var(--text);
+  opacity: 0.5;
+}
+
+/* ---------- Kalender ---------- */
+
+.kalender_raster {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.wochentag {
+  font-size: 11.5px;
+  color: var(--muted);
+  text-align: center;
+  padding: 4px 0;
+}
+
+.tagzelle {
+  aspect-ratio: 1 / 0.85;
+  border: none;
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(27, 42, 32, 0.05);
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px;
+}
+
+.tagzelle.leer { background: transparent; box-shadow: none; cursor: default; }
+
+.tagzelle.heute { outline: 2px solid var(--green); outline-offset: -2px; }
+
+.tagzelle.ausgewaehlt { background: var(--green-soft); font-weight: 700; }
+
+.tagzelle .schicht_balken {
+  width: 60%;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--green);
+}
+
+.tagzelle .schicht_balken.laeuft { background: var(--yellow); }
+
+.tagzelle:hover:not(.leer) { background: var(--green-tint); }
+
+/* ---------- Listen (Schichten, Bewegungen, Regeln, Geräte) ---------- */
+
+.liste { display: flex; flex-direction: column; gap: 8px; }
+
+.liste_zeile {
+  background: var(--surface);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(27, 42, 32, 0.05);
+  padding: 10px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.liste_zeile .zeile_haupt { font-size: 14px; font-weight: 600; }
+.liste_zeile .zeile_neben { font-size: 12.5px; color: var(--muted); }
+.liste_zeile .aktionen { display: flex; gap: 6px; flex-shrink: 0; }
+
+.chip {
+  display: inline-block;
+  background: var(--green-tint);
+  color: var(--green);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: var(--radius-chip);
+  margin-left: 6px;
+}
+
+.chip.gelb { background: var(--yellow-soft); color: var(--yellow-text); }
+
+/* Verlauf einer Schicht (eingeklappt) */
+.verlauf {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: var(--green-tint);
+  border-radius: 12px;
+  font-size: 12.5px;
+}
+
+.verlauf div + div { margin-top: 3px; }
+
+/* ---------- Dialog (Schicht anlegen/bearbeiten) ---------- */
+
+dialog {
+  border: none;
+  border-radius: var(--radius-hero);
+  box-shadow: 0 24px 60px rgba(27, 42, 32, 0.3);
+  padding: 22px 22px 18px;
+  width: 100%;
+  max-width: 420px;
+  color: var(--text);
+  background: var(--surface);
+  font-family: inherit;
+}
+
+dialog::backdrop { background: var(--backdrop); }
+
+dialog h2 { font-size: 17px; margin: 0 0 14px; }
+
+.dialog_knoepfe {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* Zeilen mit links/rechts-Text (Zusammenfassung, Kontobewegungen) */
+.zeile {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 14px;
+}
+
+.zeile > span { color: var(--muted); }
+.zeile > b { font-weight: 600; }
+.zeile.warn > span, .zeile.warn > b { color: var(--red); }
+.zeile.ok > span, .zeile.ok > b { color: var(--green); }
+.zeile.gedaempft > span, .zeile.gedaempft > b { color: var(--muted); }
+
+/* Große Zahl auf der Kontokarte */
+.gross {
+  font-size: 30px;
+  font-weight: 600;
+  display: block;
+}
+
+/* ---------- Mobile: Menü wird zur Top-Leiste ---------- */
+
+@media (max-width: 760px) {
+  .shell { flex-direction: column; }
+
+  .seitenleiste {
+    width: 100%;
+    height: auto;
+    position: static;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+  }
+
+  .seitenleiste nav {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 4px;
+  }
+
+  .seitenleiste nav a {
+    flex-shrink: 0;
+    background: var(--hover);
+    padding: 7px 13px;
+    font-size: 13px;
+  }
+
+  .logo { padding-bottom: 4px; }
+
+  .seitenleiste .unten {
+    margin-top: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .haupt { padding: 16px 14px 40px; }
+
+  .kacheln { grid-template-columns: 1fr; }
+
+  .status { padding: 8px 14px; }
+}
+
+@media (max-width: 480px) {
+  .kalender_raster { gap: 4px; }
+  .tagzelle { font-size: 13px; border-radius: 10px; }
+}
+/* App-Hinweis auf Android-Handys */
+dialog.app_hinweis { max-width: 360px; }
+.app_hinweis_kopf { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.app_hinweis_kopf h2 { margin: 0; }
+.app_hinweis .hint { line-height: 1.5; }
+.app_hinweis_schritte { margin: 12px 0 4px; padding-left: 20px; font-size: 14px; line-height: 1.5; }
+.app_hinweis_schritte b { word-break: break-all; }
+.app_hinweis a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* Pausen im Schicht-Dialog: von – bis – Entfernen in einer Zeile */
+.pausen_liste { display: flex; flex-direction: column; gap: 8px; }
+.pausen_liste:empty { display: none; }
+.pause_zeile { display: flex; align-items: center; gap: 8px; }
+.pause_zeile input { flex: 1; min-width: 0; }
+.pause_strich { color: var(--muted); font-size: 13px; }
+.feld > .btn-klein { align-self: flex-start; }
+
+/* ---------- Seite „Heute“: Stempelkarte und Abschnitte von–bis ---------- */
+
+.stempel {
+  background: var(--green-soft);
+  border-radius: var(--radius-hero);
+  padding: 22px 24px;
+  margin-bottom: 14px;
+}
+
+.stempel.pause { background: var(--yellow-soft); }
+
+.stempel_kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stempel_datum { color: var(--muted); font-size: 13.5px; margin: 0; }
+.stempel_frage { font-size: 22px; font-weight: 600; margin: 4px 0 16px; }
+
+.pille {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface);
+  border-radius: var(--radius-chip);
+  padding: 5px 14px;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.pille::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+.stempel.pause .pille::before { background: var(--yellow); }
+
+.uhr_gross {
+  font-size: 56px;
+  line-height: 1.1;
+  font-weight: 600;
+  margin: 12px 0 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.uhr_gross small { font-size: 24px; font-weight: 400; color: var(--muted); }
+
+.stempel_seit { color: var(--muted); margin: 0 0 16px; }
+
+.stempel_knoepfe {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.stempel_knoepfe .btn, .stempel > .btn { padding: 14px 16px; font-size: 16px; border-radius: 999px; }
+.stempel > .btn { width: 100%; }
+
+.icon_knopf {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  opacity: 0.75;
+  font-size: 18px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.icon_knopf:hover { background: var(--hover); opacity: 1; }
+
+.abschnitte { display: flex; flex-direction: column; }
+
+.abschnitt {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 10px 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.abschnitt:hover { background: var(--green-tint); }
+
+.abschnitt .strich {
+  width: 4px;
+  align-self: stretch;
+  border-radius: 4px;
+  background: var(--green);
+}
+
+.abschnitt.pause .strich { background: var(--yellow); }
+.abschnitt .zeiten { flex: 1; }
+.abschnitt .zeiten b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.abschnitt .zeiten span { font-size: 12.5px; color: var(--green); }
+.abschnitt.pause .zeiten span { color: var(--yellow-text); }
+.abschnitt .dauer { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.karte_kopf {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+
+.karte_kopf h2 { font-size: 15px; font-weight: 600; margin: 0; }
+
+.zeit_paar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.link_gefahr {
+  background: none;
+  border: none;
+  color: var(--red);
+  font: inherit;
+  font-weight: 600;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.wahl { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.wahl button {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+.wahl button + button { border-left: 1px solid var(--border); }
+.wahl button[aria-pressed="true"] { background: var(--green-soft); font-weight: 600; }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  background: var(--text);
+  color: var(--bg);
+  padding: 12px 18px;
+  border-radius: 12px;
+  box-shadow: var(--schatten);
+  max-width: calc(100% - 32px);
+  z-index: 50;
+}

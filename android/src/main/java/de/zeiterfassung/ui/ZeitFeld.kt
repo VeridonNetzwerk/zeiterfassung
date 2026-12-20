@@ -1,0 +1,95 @@
+package de.zeiterfassung.ui
+
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardType
+import de.zeiterfassung.R
+import java.time.LocalTime
+
+/** "8:5" / "0805" / "08:05" → (8, 5); null bei ungültiger Eingabe. */
+fun parseUhrzeit(text: String): Pair<Int, Int>? {
+    val t = text.trim()
+    val (h, m) = when {
+        ":" in t -> t.split(":").let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "0") }
+        t.length in 3..4 -> t.dropLast(2) to t.takeLast(2)
+        t.length in 1..2 -> t to "0"
+        else -> return null
+    }
+    val hh = h.toIntOrNull() ?: return null
+    val mm = m.ifEmpty { "0" }.toIntOrNull() ?: return null
+    return if (hh in 0..23 && mm in 0..59) hh to mm else null
+}
+
+fun uhrzeitText(h: Int, m: Int) = "%02d:%02d".format(h, m)
+
+/**
+ * Eingabefeld für eine Uhrzeit: tippen geht ("0815" wird zu "08:15"), rechts
+ * öffnet der Uhr-Knopf die Uhr von Android zum Einstellen.
+ */
+@Composable
+fun ZeitFeld(
+    label: String,
+    wert: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "08:00",
+) {
+    var uhr by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = wert,
+        onValueChange = { neu ->
+            val sauber = neu.filter { it.isDigit() || it == ':' }.take(5)
+            // Vier Ziffern ohne Doppelpunkt: automatisch "HH:MM" daraus machen.
+            onChange(if (sauber.length == 4 && ':' !in sauber) sauber.take(2) + ":" + sauber.drop(2) else sauber)
+        },
+        label = { Text(label) },
+        placeholder = { Text(placeholder) },
+        singleLine = true,
+        isError = wert.isNotBlank() && parseUhrzeit(wert) == null,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        trailingIcon = {
+            IconButton(onClick = { uhr = true }) {
+                Icon(painterResource(R.drawable.ic_tab_today), contentDescription = "Uhrzeit auf der Uhr wählen")
+            }
+        },
+        modifier = modifier,
+    )
+    if (uhr) {
+        val start = parseUhrzeit(wert) ?: LocalTime.now().let { it.hour to it.minute }
+        UhrDialog(label, start.first, start.second, onDismiss = { uhr = false }) { h, m ->
+            onChange(uhrzeitText(h, m))
+            uhr = false
+        }
+    }
+}
+
+/** Die Uhr von Material/Android zum Einstellen einer Uhrzeit (24 Stunden). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UhrDialog(titel: String, stunde: Int, minute: Int, onDismiss: () -> Unit, onOk: (Int, Int) -> Unit) {
+    val state = rememberTimePickerState(initialHour = stunde, initialMinute = minute, is24Hour = true)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(titel) },
+        text = { if (isWide()) TimeInput(state = state) else TimePicker(state = state) },
+        confirmButton = { Button(onClick = { onOk(state.hour, state.minute) }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+    )
+}

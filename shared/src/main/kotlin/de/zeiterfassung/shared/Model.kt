@@ -1,0 +1,130 @@
+package de.zeiterfassung.shared
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+
+/** Wie eine Schicht entstanden ist. */
+@Serializable
+enum class Origin { LIVE, MANUAL }
+
+/**
+ * Eine Pause. Entweder mit Uhrzeiten (live gestempelt: [start], [end]) oder nur als
+ * Länge in Minuten (nachgetragen: [minutes]).
+ */
+@Serializable
+data class Break(
+    val start: Long? = null,
+    val end: Long? = null,
+    val minutes: Int? = null,
+) {
+    val running: Boolean get() = minutes == null && start != null && end == null
+
+    fun durationMillis(now: Long): Long = when {
+        minutes != null -> minutes * 60_000L
+        start != null && end != null -> (end - start).coerceAtLeast(0)
+        start != null -> (now - start).coerceAtLeast(0)
+        else -> 0
+    }
+}
+
+/** Eine Schicht. Zeiten sind Epoch-Millisekunden. [end] ist null, solange sie läuft. */
+@Serializable
+data class Shift(
+    val id: String,
+    val start: Long,
+    val end: Long? = null,
+    val breaks: List<Break> = emptyList(),
+    val note: String = "",
+    val origin: Origin = Origin.LIVE,
+    /** Zeitpunkt der letzten nachträglichen Änderung von Beginn, Ende oder Pausen. */
+    val editedAt: Long? = null,
+) {
+    val running: Boolean get() = end == null
+    val onBreak: Boolean get() = breaks.any { it.running }
+
+    fun breakMillis(now: Long): Long = breaks.sumOf { it.durationMillis(end ?: now) }
+
+    fun workedMillis(now: Long): Long {
+        val until = end ?: now
+        return ((until - start) - breakMillis(now)).coerceAtLeast(0)
+    }
+
+    fun workedMinutes(now: Long): Long = workedMillis(now) / 60_000L
+}
+
+@Serializable
+enum class WageType { HOURLY, SALARY }
+
+/**
+ * Lohnregel, gültig ab [validFrom] (ISO-Datum) bis die nächste Regel beginnt.
+ * [amountCents] ist bei HOURLY der Stundenlohn, bei SALARY das Monatsgehalt.
+ * [capMinutes] ist die monatliche Auszahlungsgrenze.
+ */
+@Serializable
+data class WageRule(
+    val id: String,
+    val validFrom: String,
+    val type: WageType = WageType.HOURLY,
+    val amountCents: Long,
+    val capMinutes: Long,
+)
+
+/** Manuelle Buchung aufs Überstundenkonto, positiv oder negativ. */
+@Serializable
+data class OvertimeAdjustment(
+    val id: String,
+    val date: String,
+    val minutes: Long,
+    val note: String = "",
+)
+
+/** Was für einen Monat tatsächlich ausgezahlt wurde. id = yearMonth ("2026-11"). */
+@Serializable
+data class MonthPayment(
+    val id: String,
+    val yearMonth: String,
+    val receivedCents: Long? = null,
+    val receivedDate: String? = null,
+    val note: String = "",
+)
+
+@Serializable
+data class AppSettings(
+    val id: String = "global",
+    val employerName: String = "Arbeitgeber",
+    val reminderHours: Int = 9,
+)
+
+object RecordTypes {
+    const val SHIFT = "shift"
+    const val WAGE = "wage"
+    const val ADJUSTMENT = "adjustment"
+    const val PAYMENT = "payment"
+    const val SETTINGS = "settings"
+    val ALL = setOf(SHIFT, WAGE, ADJUSTMENT, PAYMENT, SETTINGS)
+}
+
+/** Ein Datensatz, wie er zwischen App, Web und Server synchronisiert wird. */
+@Serializable
+data class SyncRecord(
+    val type: String,
+    val id: String,
+    val data: JsonElement? = null,
+    val updatedAt: Long,
+    val deleted: Boolean = false,
+    val device: String? = null,
+    val rev: Long = 0,
+)
+
+@Serializable
+data class SyncRequest(val since: Long = 0, val changes: List<SyncRecord> = emptyList())
+
+@Serializable
+data class SyncResponse(val rev: Long, val changes: List<SyncRecord>)
+
+val ZJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+    explicitNulls = false
+}

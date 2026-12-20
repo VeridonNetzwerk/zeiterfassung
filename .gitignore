@@ -1,0 +1,20 @@
+.gradle/
+build/
+*/build/
+local.properties
+.idea/
+*.iml
+.superpowers/
+# Only the root data folder (local server data), not nested "data" packages.
+/data/
+*.keystore
+*.jks
+keystore.properties
+build_log.txt
+ze-smoke-check.ps1
+.DS_Store
+
+/apk/*.apk
+
+# Development notes with personal details stay local
+/docs/

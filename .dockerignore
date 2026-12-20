@@ -1,0 +1,14 @@
+# Everything the server image build does not need.
+.git
+.gradle
+.kotlin
+.idea
+.superpowers
+docs
+android
+server/build
+shared/build
+build
+data
+*.log
+local.properties

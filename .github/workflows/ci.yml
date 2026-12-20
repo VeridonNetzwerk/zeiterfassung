@@ -1,0 +1,51 @@
+name: CI
+
+# Runs on every push and pull request: tests, web syntax check, Android build.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Tests (shared + server) and web syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Run tests
+        run: ./gradlew :shared:test :server:test --no-daemon --console=plain
+        env:
+          SKIP_ANDROID: "1"
+
+      - name: Check web syntax (node --check)
+        run: node --check web/app.js
+
+  android:
+    name: Android app (debug build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Sets up the Android SDK (platform and build tools).
+      - uses: android-actions/setup-android@v3
+
+      - name: Build debug APK
+        run: ./gradlew :android:assembleDebug --no-daemon --console=plain
+
+      - name: Upload APK as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zeiterfassung-debug-apk
+          path: android/build/outputs/apk/debug/android-debug.apk

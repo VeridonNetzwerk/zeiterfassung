@@ -1,0 +1,259 @@
+package de.zeiterfassung.shared
+
+import kotlinx.serialization.Serializable
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
+
+/** Alle Daten einer Person, aus denen gerechnet wird. Gelöschte Datensätze sind schon entfernt. */
+data class Dataset(
+    val shifts: List<Shift> = emptyList(),
+    val wages: List<WageRule> = emptyList(),
+    val adjustments: List<OvertimeAdjustment> = emptyList(),
+    val payments: List<MonthPayment> = emptyList(),
+    val settings: AppSettings = AppSettings(),
+) {
+    companion object {
+        /** Baut ein Dataset aus synchronisierten Datensätzen (nur die aktuellen, nicht gelöschten). */
+        fun fromRecords(records: Collection<SyncRecord>): Dataset {
+            val live = records.filter { !it.deleted && it.data != null }
+            fun <T> decode(type: String, ser: kotlinx.serialization.KSerializer<T>) =
+                live.filter { it.type == type }.mapNotNull {
+                    runCatching { ZJson.decodeFromJsonElement(ser, it.data!!) }.getOrNull()
+                }
+            return Dataset(
+                shifts = decode(RecordTypes.SHIFT, Shift.serializer()),
+                wages = decode(RecordTypes.WAGE, WageRule.serializer()),
+                adjustments = decode(RecordTypes.ADJUSTMENT, OvertimeAdjustment.serializer()),
+                payments = decode(RecordTypes.PAYMENT, MonthPayment.serializer()),
+                settings = decode(RecordTypes.SETTINGS, AppSettings.serializer()).firstOrNull() ?: AppSettings(),
+            )
+        }
+    }
+}
+
+@Serializable
+data class MonthSummary(
+    val yearMonth: String,
+    val workedMinutes: Long,
+    /** null = keine Lohnregel, also keine Grenze. */
+    val capMinutes: Long?,
+    val payableMinutes: Long,
+    val toAccountMinutes: Long,
+    val wageType: WageType?,
+    val expectedCents: Long?,
+    val receivedCents: Long?,
+    val receivedDate: String?,
+    val paymentNote: String,
+    /** erhalten − erwartet, nur wenn beides bekannt ist. */
+    val differenceCents: Long?,
+    /** Fehlbetrag umgerechnet in Stunden (nur bei Stundenlohn und negativer Differenz). */
+    val missingMinutes: Long?,
+    val closed: Boolean,
+    val shiftCount: Int,
+)
+
+@Serializable
+data class Overlap(val firstId: String, val secondId: String)
+
+@Serializable
+data class Overview(
+    val year: Int,
+    val months: List<MonthSummary>,
+    val currentMonth: MonthSummary,
+    val overtimeBalanceMinutes: Long,
+    /** Kontostand inklusive dem, was der laufende Monat voraussichtlich beiträgt. */
+    val overtimePreviewMinutes: Long,
+    val openCents: Long,
+    val weekMinutes: Long,
+    val todayMinutes: Long,
+    val overlaps: List<Overlap>,
+    val employerName: String,
+)
+
+class Calculator(private val zone: ZoneId) {
+
+    fun dateOf(epochMillis: Long): LocalDate = Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
+
+    fun monthOf(shift: Shift): YearMonth = YearMonth.from(dateOf(shift.start))
+
+    /** Die Regel, die an [date] gilt: die mit dem spätesten validFrom ≤ date. */
+    fun ruleAt(wages: List<WageRule>, date: LocalDate): WageRule? =
+        wages.filter { runCatching { LocalDate.parse(it.validFrom) }.getOrNull()?.let { f -> !f.isAfter(date) } == true }
+            .maxByOrNull { LocalDate.parse(it.validFrom) }
+
+    fun month(ds: Dataset, ym: YearMonth, now: Long): MonthSummary {
+        val shifts = ds.shifts.filter { monthOf(it) == ym }.sortedBy { it.start }
+        val worked = shifts.sumOf { it.workedMinutes(now) }
+        val monthEnd = ym.atEndOfMonth()
+        val endRule = ruleAt(ds.wages, monthEnd)
+        val cap = endRule?.capMinutes
+        val payable = if (cap == null) worked else minOf(worked, cap)
+        val toAccount = worked - payable
+
+        val expected: Long? = when {
+            endRule == null -> null
+            endRule.type == WageType.SALARY -> endRule.amountCents
+            else -> {
+                // Auszahlbare Minuten chronologisch den Schichten zuordnen, jede mit dem Lohn ihres Tages.
+                var remaining = payable
+                var centMinutes = 0L
+                for (s in shifts) {
+                    if (remaining <= 0) break
+                    val take = minOf(s.workedMinutes(now), remaining)
+                    val rule = ruleAt(ds.wages, dateOf(s.start)) ?: endRule
+                    val rate = if (rule.type == WageType.HOURLY) rule.amountCents else endRule.amountCents
+                    centMinutes += take * rate
+                    remaining -= take
+                }
+                roundDiv(centMinutes, 60)
+            }
+        }
+        val payment = ds.payments.firstOrNull { it.yearMonth == ym.toString() }
+        val received = payment?.receivedCents
+        val diff = if (expected != null && received != null) received - expected else null
+        val missing = if (diff != null && diff < 0 && endRule?.type == WageType.HOURLY && endRule.amountCents > 0) {
+            roundDiv(-diff * 60, endRule.amountCents)
+        } else null
+        val current = YearMonth.from(dateOf(now))
+        return MonthSummary(
+            yearMonth = ym.toString(),
+            workedMinutes = worked,
+            capMinutes = cap,
+            payableMinutes = payable,
+            toAccountMinutes = toAccount,
+            wageType = endRule?.type,
+            expectedCents = expected,
+            receivedCents = received,
+            receivedDate = payment?.receivedDate,
+            paymentNote = payment?.note ?: "",
+            differenceCents = diff,
+            missingMinutes = missing,
+            closed = ym.isBefore(current),
+            shiftCount = shifts.size,
+        )
+    }
+
+    /** Alle Monate, in denen es Schichten oder Zahlungen gibt, aufsteigend. */
+    fun activeMonths(ds: Dataset): List<YearMonth> =
+        (ds.shifts.map { monthOf(it) } + ds.payments.mapNotNull { runCatching { YearMonth.parse(it.yearMonth) }.getOrNull() })
+            .distinct().sorted()
+
+    /** Stand des Überstundenkontos: abgeschlossene Monate + manuelle Buchungen. */
+    fun overtimeBalance(ds: Dataset, now: Long): Long {
+        val current = YearMonth.from(dateOf(now))
+        val fromMonths = activeMonths(ds).filter { it.isBefore(current) }.sumOf { month(ds, it, now).toAccountMinutes }
+        return fromMonths + ds.adjustments.sumOf { it.minutes }
+    }
+
+    fun overtimePreview(ds: Dataset, now: Long): Long =
+        overtimeBalance(ds, now) + month(ds, YearMonth.from(dateOf(now)), now).toAccountMinutes
+
+    /** Bewegungen des Kontos, chronologisch: Monate und Buchungen. */
+    fun accountMovements(ds: Dataset, now: Long): List<AccountMovement> {
+        val current = YearMonth.from(dateOf(now))
+        val fromMonths = activeMonths(ds).filter { it.isBefore(current) }.map {
+            val m = month(ds, it, now)
+            AccountMovement(date = it.atEndOfMonth().toString(), minutes = m.toAccountMinutes, label = "Monat ${it}", adjustmentId = null)
+        }.filter { it.minutes != 0L }
+        val adj = ds.adjustments.map { AccountMovement(it.date, it.minutes, it.note, it.id) }
+        var sum = 0L
+        return (fromMonths + adj).sortedBy { it.date }.map { sum += it.minutes; it.copy(balanceAfter = sum) }
+    }
+
+    fun minutesBetween(ds: Dataset, from: LocalDate, toInclusive: LocalDate, now: Long): Long =
+        ds.shifts.filter { val d = dateOf(it.start); !d.isBefore(from) && !d.isAfter(toInclusive) }
+            .sumOf { it.workedMinutes(now) }
+
+    fun weekMinutes(ds: Dataset, now: Long): Long {
+        val today = dateOf(now)
+        val monday = today.with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+        return minutesBetween(ds, monday, today, now)
+    }
+
+    fun overlaps(shifts: List<Shift>, now: Long): List<Overlap> {
+        val sorted = shifts.sortedBy { it.start }
+        val result = mutableListOf<Overlap>()
+        for (i in sorted.indices) {
+            val a = sorted[i]
+            val aEnd = a.end ?: now
+            for (j in i + 1 until sorted.size) {
+                val b = sorted[j]
+                if (b.start >= aEnd) break
+                result += Overlap(a.id, b.id)
+            }
+        }
+        // Mehr als eine laufende Schicht ist auch ein Konflikt.
+        val running = sorted.filter { it.running }
+        for (i in 1 until running.size) {
+            val o = Overlap(running[0].id, running[i].id)
+            if (o !in result) result += o
+        }
+        return result
+    }
+
+    fun overview(ds: Dataset, year: Int, now: Long): Overview {
+        val currentYm = YearMonth.from(dateOf(now))
+        val months = activeMonths(ds).filter { it.year == year }.map { month(ds, it, now) }.sortedByDescending { it.yearMonth }
+        val open = activeMonths(ds).map { month(ds, it, now) }
+            .sumOf { m -> m.differenceCents?.takeIf { it < 0 }?.let { -it } ?: 0L }
+        return Overview(
+            year = year,
+            months = months,
+            currentMonth = month(ds, currentYm, now),
+            overtimeBalanceMinutes = overtimeBalance(ds, now),
+            overtimePreviewMinutes = overtimePreview(ds, now),
+            openCents = open,
+            weekMinutes = weekMinutes(ds, now),
+            todayMinutes = dateOf(now).let { minutesBetween(ds, it, it, now) },
+            overlaps = overlaps(ds.shifts, now),
+            employerName = ds.settings.employerName,
+        )
+    }
+
+    /** Prüft eine Schicht vor dem direkten Speichern. Gibt eine Fehlermeldung zurück oder null. */
+    fun validate(shift: Shift, others: List<Shift>, now: Long): String? {
+        if (shift.end != null && shift.end <= shift.start) return "Das Ende liegt vor dem Beginn."
+        if (shift.end != null && shift.end - shift.start < MIN_SHIFT_MILLIS) return "Eine Schicht muss mindestens 1 Minute dauern."
+        if (shift.end != null && ChronoUnit.HOURS.between(Instant.ofEpochMilli(shift.start), Instant.ofEpochMilli(shift.end)) > 24)
+            return "Eine Schicht kann höchstens 24 Stunden dauern."
+        if (shift.start > now + 60_000) return "Die Schicht beginnt in der Zukunft."
+        val total = (shift.end ?: now) - shift.start
+        if (shift.breakMillis(now) > total) return "Die Pausen sind länger als die Schicht."
+        val sEndBreaks = shift.end ?: now
+        val timed = shift.breaks.filter { it.start != null }.sortedBy { it.start }
+        for (b in timed) {
+            val bs = b.start!!
+            val be = b.end
+            if (be != null && be <= bs) return "Eine Pause endet vor ihrem Beginn (${Format.time(bs, zone)})."
+            if (bs < shift.start || (be ?: bs) > sEndBreaks)
+                return "Die Pause um ${Format.time(bs, zone)} liegt nicht innerhalb der Schicht."
+        }
+        timed.zipWithNext().firstOrNull { (a, b) -> (a.end ?: now) > b.start!! }?.let { (_, b) ->
+            return "Pausen überschneiden sich (${Format.time(b.start!!, zone)})."
+        }
+        val rest = others.filter { it.id != shift.id }
+        if (shift.running && rest.any { it.running }) return "Es läuft schon eine Schicht."
+        val sEnd = shift.end ?: now
+        val clash = rest.firstOrNull { o -> shift.start < (o.end ?: now) && o.start < sEnd }
+        if (clash != null) return "Überschneidet sich mit der Schicht am ${Format.dateTime(clash.start, zone)}."
+        return null
+    }
+
+    private fun roundDiv(a: Long, b: Long): Long = Math.floorDiv(a + b / 2, b)
+}
+
+@Serializable
+data class AccountMovement(
+    val date: String,
+    val minutes: Long,
+    val label: String,
+    val adjustmentId: String?,
+    val balanceAfter: Long = 0,
+)
+
+/** Kürzeste erlaubte Schicht: 1 Minute. */
+const val MIN_SHIFT_MILLIS = 60_000L
