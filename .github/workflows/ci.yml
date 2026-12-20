@@ -38,9 +38,7 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # Sets up the Android SDK (platform and build tools).
-      - uses: android-actions/setup-android@v3
-
+      # The GitHub Ubuntu runner already ships with the Android SDK (ANDROID_HOME).
       - name: Build debug APK
         run: ./gradlew :android:assembleDebug --no-daemon --console=plain
 

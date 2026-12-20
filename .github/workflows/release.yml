@@ -69,8 +69,6 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - uses: android-actions/setup-android@v3
-
       - name: Build APK (signed or debug)
         run: |
           if [ -n "$ZE_KEYSTORE_BASE64" ]; then

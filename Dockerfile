@@ -18,7 +18,7 @@ COPY server/src ./server/src
 COPY web ./web
 
 ENV SKIP_ANDROID=1
-RUN ./gradlew :server:installDist --no-daemon --console=plain
+RUN chmod +x gradlew && ./gradlew :server:installDist --no-daemon --console=plain
 # The install directory is named after the project; the glob matches it.
 # If the build fails, this step fails too (no "|| true").
 RUN mkdir -p /dist/lib && cp -r server/build/install/*/lib/. /dist/lib/
