@@ -25,7 +25,12 @@ fun badRequest(msg: String): Nothing = throw ApiError(HttpStatusCode.BadRequest,
 
 /** Contract-Form für /month/{ym}: Summary, echte Schichten, Änderungs-Zählung je Schicht. */
 @Serializable
-data class MonthResponse(val summary: MonthSummary, val shifts: List<Shift>, val changed: Map<String, Int>)
+data class MonthResponse(
+    val summary: MonthSummary,
+    val shifts: List<Shift>,
+    val changed: Map<String, Int>,
+    val absences: List<de.zeiterfassung.shared.Absence> = emptyList(),
+)
 
 /** Hält Datenbank, Rechner und Backups zusammen. Wird von den Routen und den Tests genutzt. */
 class App(val config: Config, val clock: () -> Long = System::currentTimeMillis) {
@@ -55,7 +60,8 @@ class App(val config: Config, val clock: () -> Long = System::currentTimeMillis)
         val counts = db.historyCounts(RecordTypes.SHIFT)
         val shifts = ds.shifts.filter { calc.monthOf(it) == ym }.sortedBy { it.start }
         val changed = shifts.associate { it.id to (counts[it.id] ?: 0) }
-        return MonthResponse(calc.month(ds, ym, now), shifts, changed)
+        val absences = ds.absences.filter { it.date.startsWith(ym.toString()) }.sortedBy { it.date }
+        return MonthResponse(calc.month(ds, ym, now), shifts, changed, absences)
     }
 
     private val idPattern = Regex("^[A-Za-z0-9_:.-]{1,100}$")
@@ -66,6 +72,7 @@ class App(val config: Config, val clock: () -> Long = System::currentTimeMillis)
         RecordTypes.ADJUSTMENT -> OvertimeAdjustment.serializer()
         RecordTypes.PAYMENT -> MonthPayment.serializer()
         RecordTypes.SETTINGS -> AppSettings.serializer()
+        RecordTypes.ABSENCE -> de.zeiterfassung.shared.Absence.serializer()
         else -> badRequest("Unbekannter Typ: $type")
     }
 
@@ -87,6 +94,7 @@ class App(val config: Config, val clock: () -> Long = System::currentTimeMillis)
                     is OvertimeAdjustment -> decoded.id
                     is MonthPayment -> decoded.id
                     is AppSettings -> decoded.id
+                    is de.zeiterfassung.shared.Absence -> decoded.id
                     else -> null
                 }
                 if (innerId != c.id) badRequest("ID passt nicht zum Inhalt.")

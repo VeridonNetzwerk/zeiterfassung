@@ -6,6 +6,7 @@ import androidx.core.content.ContextCompat
 import de.zeiterfassung.data.LocalStore
 import de.zeiterfassung.db.AppDb
 import de.zeiterfassung.security.TokenStore
+import de.zeiterfassung.shared.Format
 import de.zeiterfassung.service.ShiftService
 import de.zeiterfassung.shared.Shift
 import de.zeiterfassung.sync.SyncManager
@@ -33,6 +34,7 @@ class AppController(private val context: Context) {
     // ---------- Stempeln ----------
 
     fun clockIn() = scope.launch {
+        cancelMissedNotification()
         store.clockIn() // SOFORT lokal speichern – Absturz/Neustart darf sie nicht verlieren
         startService()
         afterChange()
@@ -151,8 +153,118 @@ class AppController(private val context: Context) {
         return error
     }
 
-    fun setDynamicColor(on: Boolean) {
-        scope.launch { tokenStore.setDynamicColor(on) }
+    suspend fun saveSchedule(
+        schedule: List<de.zeiterfassung.shared.WorkDay>,
+        autoBreakMinutes: Int,
+        autoBreakAfterMinutes: Int,
+        missedReminder: Boolean,
+    ): String? {
+        val current = store.datasetOnce().settings
+        val error = store.saveSettings(
+            current.copy(
+                schedule = schedule.sortedBy { it.day },
+                autoBreakMinutes = autoBreakMinutes,
+                autoBreakAfterMinutes = autoBreakAfterMinutes,
+                missedShiftReminder = missedReminder,
+            )
+        )
+        if (error == null) {
+            afterChange()
+            de.zeiterfassung.service.MissedShiftWorker.checkNow(context)
+        }
+        return error
+    }
+
+    // ---------- Krank / Urlaub / vergessene Schicht ----------
+
+    /**
+     * Trägt Krank oder Urlaub von [fromIso] bis [toIso] ein. Ein einzelner Tag gilt
+     * immer; bei mehreren Tagen nur die Tage, an denen laut Plan gearbeitet wird
+     * (ohne Plan: Montag bis Samstag). [minutesPerDay] null = Stunden laut Plan.
+     * Ein vorhandener Eintrag am selben Tag wird ersetzt. Gibt Fehler oder null zurück.
+     */
+    suspend fun addAbsences(
+        fromIso: String, toIso: String,
+        kind: de.zeiterfassung.shared.AbsenceKind,
+        minutesPerDay: Long?, note: String,
+    ): String? {
+        val from = runCatching { java.time.LocalDate.parse(fromIso.trim()) }.getOrNull() ?: return "Bitte ein gültiges Datum angeben."
+        val to = runCatching { java.time.LocalDate.parse(toIso.trim()) }.getOrNull() ?: from
+        if (to.isBefore(from)) return "Das Ende liegt vor dem Beginn."
+        if (java.time.temporal.ChronoUnit.DAYS.between(from, to) > 366) return "Höchstens ein Jahr auf einmal."
+        val ds = store.datasetOnce()
+        val calc = de.zeiterfassung.shared.Calculator(java.time.ZoneId.systemDefault())
+        val days = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.toList()
+        val chosen = if (days.size == 1) days else days.filter { d ->
+            if (ds.settings.schedule.isEmpty()) d.dayOfWeek != java.time.DayOfWeek.SUNDAY
+            else calc.scheduleFor(ds.settings, d) != null
+        }
+        if (chosen.isEmpty()) return "In diesem Zeitraum ist laut Arbeitsplan kein Arbeitstag."
+        for (d in chosen) {
+            val minutes = minutesPerDay ?: calc.scheduledMinutes(ds.settings, d).takeIf { it > 0 }
+                ?: return "Für den ${Format.shortDate(d)} gibt es keinen Arbeitsplan. Bitte Stunden pro Tag angeben."
+            ds.absences.filter { it.date == d.toString() }.forEach { store.deleteAbsence(it.id) }
+            store.saveAbsence(
+                de.zeiterfassung.shared.Absence(
+                    id = java.util.UUID.randomUUID().toString(),
+                    date = d.toString(), kind = kind, minutes = minutes, note = note.trim(),
+                )
+            )?.let { return it }
+        }
+        afterChange()
+        cancelMissedNotification()
+        return null
+    }
+
+    suspend fun deleteAbsence(id: String): String? {
+        store.deleteAbsence(id)
+        afterChange()
+        return null
+    }
+
+    /**
+     * „Standardzeit eintragen" für heute: Ist die geplante Schicht schon vorbei,
+     * wird sie komplett nachgetragen (mit automatischer Pause). Läuft sie laut Plan
+     * noch, gilt man ab dem geplanten Beginn als eingestempelt.
+     */
+    suspend fun fillStandardToday(): String? {
+        val ds = store.datasetOnce()
+        val zone = java.time.ZoneId.systemDefault()
+        val calc = de.zeiterfassung.shared.Calculator(zone)
+        val now = System.currentTimeMillis()
+        val (start, end) = calc.scheduledRange(ds.settings, calc.dateOf(now))
+            ?: return "Für heute ist keine Arbeitszeit eingetragen."
+        if (store.runningShift() != null) return "Es läuft schon eine Schicht."
+        val base = de.zeiterfassung.shared.Shift(
+            id = java.util.UUID.randomUUID().toString(),
+            start = start,
+            end = if (now >= end) end else null,
+            origin = de.zeiterfassung.shared.Origin.MANUAL,
+            note = "Standardzeit laut Arbeitsplan",
+        )
+        val shift = calc.withAutoBreak(base, ds.settings)
+        val error = store.saveShift(shift, validate = true)
+        if (error == null) {
+            if (shift.running) startService()
+            afterChange()
+            cancelMissedNotification()
+        }
+        return error
+    }
+
+    /** „Heute nicht nachfragen". */
+    suspend fun dismissMissedToday() {
+        store.setMissedDismissed(java.time.LocalDate.now().toString())
+        cancelMissedNotification()
+    }
+
+    fun cancelMissedNotification() {
+        androidx.core.app.NotificationManagerCompat.from(context)
+            .cancel(de.zeiterfassung.service.MissedShiftWorker.NOTIFICATION_ID)
+    }
+
+    fun setAccent(accent: String) {
+        scope.launch { tokenStore.setAccent(accent) }
     }
 
     fun setThemeMode(mode: String) {

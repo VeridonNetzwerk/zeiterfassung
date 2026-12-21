@@ -15,6 +15,7 @@ data class Dataset(
     val adjustments: List<OvertimeAdjustment> = emptyList(),
     val payments: List<MonthPayment> = emptyList(),
     val settings: AppSettings = AppSettings(),
+    val absences: List<Absence> = emptyList(),
 ) {
     companion object {
         /** Baut ein Dataset aus synchronisierten Datensätzen (nur die aktuellen, nicht gelöschten). */
@@ -30,6 +31,7 @@ data class Dataset(
                 adjustments = decode(RecordTypes.ADJUSTMENT, OvertimeAdjustment.serializer()),
                 payments = decode(RecordTypes.PAYMENT, MonthPayment.serializer()),
                 settings = decode(RecordTypes.SETTINGS, AppSettings.serializer()).firstOrNull() ?: AppSettings(),
+                absences = decode(RecordTypes.ABSENCE, Absence.serializer()),
             )
         }
     }
@@ -38,7 +40,12 @@ data class Dataset(
 @Serializable
 data class MonthSummary(
     val yearMonth: String,
+    /** Nur die tatsächlich gearbeitete Zeit aus Schichten. */
     val workedMinutes: Long,
+    /** Krank und Urlaub; zählt wie Arbeitszeit. */
+    val absenceMinutes: Long = 0,
+    /** Gearbeitet + Krank/Urlaub: Grundlage für Auszahlung und Konto. */
+    val totalMinutes: Long = workedMinutes + absenceMinutes,
     /** null = keine Lohnregel, also keine Grenze. */
     val capMinutes: Long?,
     val payableMinutes: Long,
@@ -54,6 +61,8 @@ data class MonthSummary(
     val missingMinutes: Long?,
     val closed: Boolean,
     val shiftCount: Int,
+    val sickDays: Int = 0,
+    val vacationDays: Int = 0,
 )
 
 @Serializable
@@ -85,14 +94,23 @@ class Calculator(private val zone: ZoneId) {
         wages.filter { runCatching { LocalDate.parse(it.validFrom) }.getOrNull()?.let { f -> !f.isAfter(date) } == true }
             .maxByOrNull { LocalDate.parse(it.validFrom) }
 
+    private fun absenceMonth(a: Absence): YearMonth? =
+        runCatching { YearMonth.from(LocalDate.parse(a.date)) }.getOrNull()
+
     fun month(ds: Dataset, ym: YearMonth, now: Long): MonthSummary {
         val shifts = ds.shifts.filter { monthOf(it) == ym }.sortedBy { it.start }
+        val absences = ds.absences.filter { absenceMonth(it) == ym }
         val worked = shifts.sumOf { it.workedMinutes(now) }
+        val absent = absences.sumOf { it.minutes.coerceAtLeast(0) }
+        val total = worked + absent
         val monthEnd = ym.atEndOfMonth()
         val endRule = ruleAt(ds.wages, monthEnd)
         val cap = endRule?.capMinutes
-        val payable = if (cap == null) worked else minOf(worked, cap)
-        val toAccount = worked - payable
+        val payable = if (cap == null) total else minOf(total, cap)
+        val toAccount = total - payable
+        // Schichten und Abwesenheiten chronologisch, jeweils mit ihrem Tag und ihren Minuten.
+        val items = (shifts.map { dateOf(it.start) to it.workedMinutes(now) } +
+            absences.map { LocalDate.parse(it.date) to it.minutes.coerceAtLeast(0) }).sortedBy { it.first }
 
         val expected: Long? = when {
             endRule == null -> null
@@ -101,10 +119,10 @@ class Calculator(private val zone: ZoneId) {
                 // Auszahlbare Minuten chronologisch den Schichten zuordnen, jede mit dem Lohn ihres Tages.
                 var remaining = payable
                 var centMinutes = 0L
-                for (s in shifts) {
+                for ((day, minutes) in items) {
                     if (remaining <= 0) break
-                    val take = minOf(s.workedMinutes(now), remaining)
-                    val rule = ruleAt(ds.wages, dateOf(s.start)) ?: endRule
+                    val take = minOf(minutes, remaining)
+                    val rule = ruleAt(ds.wages, day) ?: endRule
                     val rate = if (rule.type == WageType.HOURLY) rule.amountCents else endRule.amountCents
                     centMinutes += take * rate
                     remaining -= take
@@ -122,6 +140,8 @@ class Calculator(private val zone: ZoneId) {
         return MonthSummary(
             yearMonth = ym.toString(),
             workedMinutes = worked,
+            absenceMinutes = absent,
+            totalMinutes = total,
             capMinutes = cap,
             payableMinutes = payable,
             toAccountMinutes = toAccount,
@@ -134,12 +154,14 @@ class Calculator(private val zone: ZoneId) {
             missingMinutes = missing,
             closed = ym.isBefore(current),
             shiftCount = shifts.size,
+            sickDays = absences.count { it.kind == AbsenceKind.SICK },
+            vacationDays = absences.count { it.kind == AbsenceKind.VACATION },
         )
     }
 
     /** Alle Monate, in denen es Schichten oder Zahlungen gibt, aufsteigend. */
     fun activeMonths(ds: Dataset): List<YearMonth> =
-        (ds.shifts.map { monthOf(it) } + ds.payments.mapNotNull { runCatching { YearMonth.parse(it.yearMonth) }.getOrNull() })
+        (ds.shifts.map { monthOf(it) } + ds.absences.mapNotNull { absenceMonth(it) } + ds.payments.mapNotNull { runCatching { YearMonth.parse(it.yearMonth) }.getOrNull() })
             .distinct().sorted()
 
     /** Stand des Überstundenkontos: abgeschlossene Monate + manuelle Buchungen. */
@@ -241,6 +263,66 @@ class Calculator(private val zone: ZoneId) {
         val clash = rest.firstOrNull { o -> shift.start < (o.end ?: now) && o.start < sEnd }
         if (clash != null) return "Überschneidet sich mit der Schicht am ${Format.dateTime(clash.start, zone)}."
         return null
+    }
+
+    // ---------- Arbeitsplan, automatische Pause, vergessene Schicht ----------
+
+    /** Der Plan für [date] oder null, wenn an dem Wochentag nicht gearbeitet wird. */
+    fun scheduleFor(settings: AppSettings, date: LocalDate): WorkDay? =
+        settings.schedule.firstOrNull { it.day == date.dayOfWeek.value && parseHHMM(it.start) != null && parseHHMM(it.end) != null }
+
+    /** Beginn und Ende laut Plan an [date] als Epoch-Millis (Ende ggf. am Folgetag). */
+    fun scheduledRange(settings: AppSettings, date: LocalDate): Pair<Long, Long>? {
+        val wd = scheduleFor(settings, date) ?: return null
+        val (sh, sm) = parseHHMM(wd.start)!!
+        val (eh, em) = parseHHMM(wd.end)!!
+        val start = date.atTime(sh, sm).atZone(zone).toInstant().toEpochMilli()
+        var end = date.atTime(eh, em).atZone(zone).toInstant().toEpochMilli()
+        if (end <= start) end += 86_400_000L
+        return start to end
+    }
+
+    /** Minuten, die laut Plan an [date] gearbeitet werden (abzüglich automatischer Pause). */
+    fun scheduledMinutes(settings: AppSettings, date: LocalDate): Long {
+        val (start, end) = scheduledRange(settings, date) ?: return 0
+        val gross = (end - start) / 60_000L
+        return gross - autoBreakFor(settings, gross)
+    }
+
+    /** Länge der automatischen Pause für eine Schicht mit [grossMinutes] Bruttolänge. */
+    fun autoBreakFor(settings: AppSettings, grossMinutes: Long): Int {
+        val b = settings.autoBreakMinutes
+        if (b <= 0) return 0
+        return if (grossMinutes >= maxOf(settings.autoBreakAfterMinutes.toLong(), b + 1L)) b else 0
+    }
+
+    /** Hängt die automatische Pause an eine beendete Schicht ohne gestempelte Pause. */
+    fun withAutoBreak(shift: Shift, settings: AppSettings): Shift {
+        val end = shift.end ?: return shift
+        if (shift.breaks.isNotEmpty()) return shift
+        val minutes = autoBreakFor(settings, (end - shift.start) / 60_000L)
+        return if (minutes > 0) shift.copy(breaks = listOf(Break(minutes = minutes, auto = true))) else shift
+    }
+
+    /**
+     * Laut Plan sollte heute gearbeitet werden, die Schicht hätte vor mindestens
+     * [graceMinutes] beginnen sollen, und es gibt weder eine Schicht noch Krank/Urlaub.
+     */
+    fun missedShift(ds: Dataset, now: Long, graceMinutes: Long = 15): WorkDay? {
+        val today = dateOf(now)
+        val wd = scheduleFor(ds.settings, today) ?: return null
+        val (start, _) = scheduledRange(ds.settings, today) ?: return null
+        if (now < start + graceMinutes * 60_000L) return null
+        if (ds.shifts.any { dateOf(it.start) == today || (it.end ?: now) > start && it.start < now }) return null
+        if (ds.absences.any { it.date == today.toString() }) return null
+        return wd
+    }
+
+    private fun parseHHMM(t: String): Pair<Int, Int>? {
+        val p = t.trim().split(":")
+        val h = p.getOrNull(0)?.toIntOrNull() ?: return null
+        val m = p.getOrNull(1)?.toIntOrNull() ?: return null
+        return if (h in 0..23 && m in 0..59) h to m else null
     }
 
     private fun roundDiv(a: Long, b: Long): Long = Math.floorDiv(a + b / 2, b)

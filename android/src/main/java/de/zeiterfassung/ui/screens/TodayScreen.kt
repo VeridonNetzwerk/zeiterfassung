@@ -75,6 +75,10 @@ fun TodayScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier)
 
     ZweiSpalten(modifier, links = {
         SyncHinweis(state)
+        val vergessen = calc.missedShift(dataset, now)
+        if (vergessen != null && running == null && state.missedDismissed != calc.dateOf(now).toString()) {
+            VergessenKarte(vergessen, dataset.settings.schedule.isNotEmpty(), calc.dateOf(now).toString(), vm)
+        }
         StempelKarte(running, now, vm)
         StempelzeitenKarte(dataset, now, vm)
     }, rechts = {
@@ -90,14 +94,14 @@ fun TodayScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier)
             )
             ZahlKachel(
                 label = "Dieser Monat",
-                wert = Format.hm(month.workedMinutes),
+                wert = Format.hm(month.totalMinutes),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) {
                 val cap = month.capMinutes
                 if (cap != null && cap > 0) {
                     Spacer(Modifier.height(10.dp))
                     LinearProgressIndicator(
-                        progress = { (month.workedMinutes.toFloat() / cap).coerceIn(0f, 1f) },
+                        progress = { (month.totalMinutes.toFloat() / cap).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().height(6.dp),
                         strokeCap = StrokeCap.Round,
                         gapSize = 0.dp,
@@ -331,4 +335,59 @@ fun SyncHinweis(state: UiState, modifier: Modifier = Modifier) {
             fehlbetragColor()
         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
     )
+}
+/**
+ * Laut Plan sollte gerade gearbeitet werden, aber nichts ist erfasst:
+ * Standardzeit eintragen, Krank, Urlaub oder für heute wegklicken.
+ */
+@Composable
+private fun VergessenKarte(plan: de.zeiterfassung.shared.WorkDay, hatPlan: Boolean, heuteIso: String, vm: AppViewModel) {
+    var dialog by remember { mutableStateOf<de.zeiterfassung.shared.AbsenceKind?>(null) }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "Einstempeln vergessen?",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            Text(
+                "Laut Plan arbeitest du heute ${plan.start}–${plan.end}, aber es ist noch nichts erfasst.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            Button(onClick = vm::fillStandardToday, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                Text("Standardzeit ${plan.start}–${plan.end} eintragen")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                FilledTonalButton(
+                    onClick = { dialog = de.zeiterfassung.shared.AbsenceKind.SICK },
+                    modifier = Modifier.weight(1f), shape = CircleShape,
+                ) { Text("Krank") }
+                FilledTonalButton(
+                    onClick = { dialog = de.zeiterfassung.shared.AbsenceKind.VACATION },
+                    modifier = Modifier.weight(1f), shape = CircleShape,
+                ) { Text("Urlaub") }
+            }
+            TextButton(onClick = vm::dismissMissedToday, modifier = Modifier.align(Alignment.End)) {
+                Text("Heute nicht gearbeitet", color = MaterialTheme.colorScheme.onTertiaryContainer)
+            }
+        }
+    }
+    dialog?.let { art ->
+        AbwesenheitDialog(
+            startIso = heuteIso,
+            startArt = art,
+            hatPlan = hatPlan,
+            onDismiss = { dialog = null },
+            onSave = { von, bis, a, stunden, notiz ->
+                vm.addAbsences(von, bis, a, stunden, notiz)
+                dialog = null
+            },
+        )
+    }
 }

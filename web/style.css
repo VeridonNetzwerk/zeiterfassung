@@ -21,7 +21,7 @@
   --border: #D7E0D6;
   --on-green: #FFFFFF;
   --yellow-text: #7A5B00;
-  --hover: var(--hover);
+  --hover: rgba(27, 42, 32, 0.05);
   --backdrop: rgba(27, 42, 32, 0.35);
 
   /* Formen und Schatten: weiche Ecken, runde Knöpfe, ruhige Schatten */
@@ -961,3 +961,35 @@ dialog.app_hinweis { max-width: 360px; }
   max-width: calc(100% - 32px);
   z-index: 50;
 }
+
+/* ---------- Arbeitsplan, Krank/Urlaub, Farben ---------- */
+
+.tagzelle.abwesend { background: var(--yellow-soft); color: var(--yellow-text); }
+
+.knopf_reihe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+
+.vergessen h2 { margin-bottom: 4px; }
+.vergessen p { margin: 0 0 4px; }
+
+.plan { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
+.plan_zeile {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 6px 0; border-bottom: 1px solid var(--line);
+}
+.plan_tag { display: inline-flex; align-items: center; gap: 10px; min-width: 140px; font-weight: 500; cursor: pointer; margin: 6px 0; }
+.plan_tag input { width: 18px; height: 18px; accent-color: var(--green); }
+.plan_zeiten { display: inline-flex; align-items: center; gap: 8px; }
+.plan_zeiten[hidden] { display: none; }
+.plan_zeiten input { width: 120px; }
+
+.unter_titel { font-size: 14px; font-weight: 600; margin: 16px 0 8px; }
+.farben { display: flex; flex-wrap: wrap; gap: 8px; }
+.farbe {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 14px 6px 6px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font: inherit; cursor: pointer;
+}
+.farbe[aria-pressed="true"] { border: 2px solid var(--text); font-weight: 600; }
+.farbe:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.farbe_punkt { width: 22px; height: 22px; border-radius: 50%; display: inline-block; }

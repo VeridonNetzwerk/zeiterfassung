@@ -38,6 +38,9 @@ object Format {
     fun dateTime(millis: Long, zone: ZoneId): String = dt.format(Instant.ofEpochMilli(millis).atZone(zone))
     fun time(millis: Long, zone: ZoneId): String = time.format(Instant.ofEpochMilli(millis).atZone(zone))
     fun date(millis: Long, zone: ZoneId): String = date.format(Instant.ofEpochMilli(millis).atZone(zone))
+    /** "14.12.2026" für ein Datum ohne Uhrzeit. */
+    fun shortDate(d: java.time.LocalDate): String = date.format(d)
+    fun weekdayName(day: Int): String = listOf("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")[day - 1]
 
     /**
      * Pausen einer Schicht als Text: "12:00–12:30, 16:00–16:15".
@@ -46,7 +49,7 @@ object Format {
      */
     fun breaks(shift: Shift, zone: ZoneId): String = shift.breaks.joinToString(", ") { b ->
         when {
-            b.minutes != null -> "${b.minutes} min"
+            b.minutes != null -> "${b.minutes} min" + if (b.auto) " (automatisch)" else ""
             b.start != null && b.end != null -> time(b.start, zone) + "–" + time(b.end, zone)
             b.start != null -> time(b.start, zone) + "–…"
             else -> ""

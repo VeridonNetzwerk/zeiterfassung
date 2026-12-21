@@ -175,12 +175,24 @@ private fun Summary(summary: MonthSummary, calc: Calculator) {
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.SemiBold,
     )
+    if (summary.absenceMinutes > 0) {
+        val teile = listOfNotNull(
+            summary.sickDays.takeIf { it > 0 }?.let { "$it ${if (it == 1) "Tag" else "Tage"} krank" },
+            summary.vacationDays.takeIf { it > 0 }?.let { "$it ${if (it == 1) "Tag" else "Tage"} Urlaub" },
+        )
+        Text(
+            "Dazu " + Format.hm(summary.absenceMinutes) + " h (" + teile.joinToString(", ") + ") · zusammen " +
+                Format.hm(summary.totalMinutes) + " h",
+            style = MaterialTheme.typography.bodyMedium,
+            color = kontoText(),
+        )
+    }
     Spacer(Modifier.height(8.dp))
 
     // Geteilter Balken: auszahlbar grün, Konto gelb
     // Compose erlaubt kein weight(0): leere Teile werden weggelassen, ohne
     // Stunden zeigt der Balken nur die graue Fläche.
-    val gesamt = summary.workedMinutes.coerceAtLeast(1)
+    val gesamt = summary.totalMinutes.coerceAtLeast(1)
     Row(
         modifier = Modifier
             .fillMaxWidth()

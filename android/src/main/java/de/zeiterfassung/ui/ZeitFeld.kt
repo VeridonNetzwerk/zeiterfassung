@@ -1,5 +1,7 @@
 package de.zeiterfassung.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -22,6 +24,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import de.zeiterfassung.R
 import java.time.LocalTime
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /** "8:5" / "0805" / "08:05" → (8, 5); null bei ungültiger Eingabe. */
 fun parseUhrzeit(text: String): Pair<Int, Int>? {
@@ -92,4 +96,56 @@ fun UhrDialog(titel: String, stunde: Int, minute: Int, onDismiss: () -> Unit, on
         confirmButton = { Button(onClick = { onOk(state.hour, state.minute) }) { Text("OK") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
     )
+}
+
+/** "Mo, 21.12.2026" für ein ISO-Datum; leer bei ungültigem Datum. */
+fun datumText(iso: String): String = runCatching {
+    val d = LocalDate.parse(iso)
+    listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")[d.dayOfWeek.value - 1] +
+        ", %02d.%02d.%d".format(d.dayOfMonth, d.monthValue, d.year)
+}.getOrDefault("")
+
+/**
+ * Datumsfeld: zeigt das Datum lesbar an, ein Tipp öffnet den Kalender von Android.
+ * [iso] ist "JJJJ-MM-TT".
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DatumFeld(label: String, iso: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    var offen by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box(modifier) {
+        OutlinedTextField(
+            value = datumText(iso),
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            singleLine = true,
+            trailingIcon = { Icon(painterResource(R.drawable.ic_tab_calendar), contentDescription = null) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        // Durchsichtige Fläche über dem Feld: der ganze Bereich öffnet den Kalender.
+        androidx.compose.foundation.layout.Box(
+            Modifier.matchParentSize().clickable { offen = true },
+        )
+    }
+    if (offen) {
+        val start = runCatching { LocalDate.parse(iso) }.getOrDefault(LocalDate.now())
+        val state = androidx.compose.material3.rememberDatePickerState(
+            initialSelectedDateMillis = start.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        )
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = { offen = false },
+            confirmButton = {
+                Button(onClick = {
+                    state.selectedDateMillis?.let {
+                        onChange(java.time.Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString())
+                    }
+                    offen = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { offen = false }) { Text("Abbrechen") } },
+        ) {
+            androidx.compose.material3.DatePicker(state = state, showModeToggle = false)
+        }
+    }
 }

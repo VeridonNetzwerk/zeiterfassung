@@ -198,4 +198,71 @@ class CalculatorTest {
         val genau = Shift("g", t("2026-12-01T08:00"), t("2026-12-01T08:01"))
         assertNull(calc.validate(genau, emptyList(), now))
     }
+
+    // ---------- Arbeitsplan, Krank/Urlaub, automatische Pause ----------
+
+    private val plan = AppSettings(
+        schedule = listOf(WorkDay(1, "08:00", "14:30"), WorkDay(3, "12:00", "18:30")),
+        autoBreakMinutes = 30,
+    )
+
+    @Test
+    fun `Krank und Urlaub zaehlen wie Arbeitszeit`() {
+        val ds = Dataset(
+            shifts = hoursIn("2026-11", 30),
+            wages = listOf(hourly),
+            absences = listOf(
+                Absence("a1", "2026-11-16", AbsenceKind.SICK, 6 * 60),
+                Absence("a2", "2026-11-17", AbsenceKind.VACATION, 6 * 60),
+            ),
+        )
+        val m = calc.month(ds, YearMonth.of(2026, 11), now)
+        assertEquals(30 * 60L, m.workedMinutes)
+        assertEquals(12 * 60L, m.absenceMinutes)
+        assertEquals(42 * 60L, m.totalMinutes)
+        assertEquals(35 * 60L, m.payableMinutes)
+        assertEquals(7 * 60L, m.toAccountMinutes)
+        assertEquals(49700L, m.expectedCents)
+        assertEquals(1, m.sickDays)
+        assertEquals(1, m.vacationDays)
+    }
+
+    @Test
+    fun `Plan-Minuten ziehen die automatische Pause ab`() {
+        // Montag 2026-12-14: 08:00–14:30 = 6:30 brutto, minus 30 min
+        assertEquals(6 * 60L, calc.scheduledMinutes(plan, java.time.LocalDate.parse("2026-12-14")))
+        // Sonntag: kein Plan
+        assertEquals(0L, calc.scheduledMinutes(plan, java.time.LocalDate.parse("2026-12-20")))
+    }
+
+    @Test
+    fun `automatische Pause nur ohne gestempelte Pause und ab Schwelle`() {
+        val ohne = shift("2026-12-01", "08:00", "14:00")
+        assertEquals(30, calc.withAutoBreak(ohne, plan).breaks.single().minutes)
+        assertEquals(true, calc.withAutoBreak(ohne, plan).breaks.single().auto)
+        assertEquals(330L, calc.withAutoBreak(ohne, plan).workedMinutes(now))
+
+        val mit = shift("2026-12-01", "08:00", "14:00", pause = 15)
+        assertEquals(mit, calc.withAutoBreak(mit, plan))
+
+        val schwelle = plan.copy(autoBreakAfterMinutes = 6 * 60)
+        val kurz = shift("2026-12-01", "08:00", "12:00")
+        assertEquals(kurz, calc.withAutoBreak(kurz, schwelle))
+        // Kürzer als die Pause selbst: nie abziehen.
+        val winzig = shift("2026-12-01", "08:00", "08:20")
+        assertEquals(winzig, calc.withAutoBreak(winzig, plan))
+    }
+
+    @Test
+    fun `vergessene Schicht wird erkannt`() {
+        val montag = "2026-12-14"
+        val ds = Dataset(settings = plan)
+        assertNull(calc.missedShift(ds, t("${montag}T08:10")), "vor Ablauf der Karenz")
+        assertEquals(1, calc.missedShift(ds, t("${montag}T08:20"))?.day)
+        assertNull(calc.missedShift(ds, t("2026-12-15T10:00")), "Dienstag ist frei")
+        val gestempelt = ds.copy(shifts = listOf(Shift("x", t("${montag}T08:05"))))
+        assertNull(calc.missedShift(gestempelt, t("${montag}T09:00")))
+        val krank = ds.copy(absences = listOf(Absence("k", montag, AbsenceKind.SICK, 360)))
+        assertNull(calc.missedShift(krank, t("${montag}T09:00")))
+    }
 }

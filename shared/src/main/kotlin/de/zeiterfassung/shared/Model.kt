@@ -17,6 +17,8 @@ data class Break(
     val start: Long? = null,
     val end: Long? = null,
     val minutes: Int? = null,
+    /** Automatisch abgezogene Pause laut Einstellung (nicht gestempelt). */
+    val auto: Boolean = false,
 ) {
     val running: Boolean get() = minutes == null && start != null && end == null
 
@@ -89,11 +91,46 @@ data class MonthPayment(
     val note: String = "",
 )
 
+/**
+ * Ein Arbeitstag im Wochenplan. [day] ist 1 = Montag … 7 = Sonntag,
+ * [start] und [end] sind Uhrzeiten "HH:MM" (Ende vor Beginn = über Mitternacht).
+ */
+@Serializable
+data class WorkDay(
+    val day: Int,
+    val start: String,
+    val end: String,
+)
+
+@Serializable
+enum class AbsenceKind { SICK, VACATION }
+
+/**
+ * Ein Tag, an dem nicht gearbeitet wurde, der aber bezahlt zählt (Krankheit, Urlaub).
+ * [minutes] zählt wie gearbeitete Zeit in die Monatsabrechnung.
+ */
+@Serializable
+data class Absence(
+    val id: String,
+    val date: String,
+    val kind: AbsenceKind,
+    val minutes: Long,
+    val note: String = "",
+)
+
 @Serializable
 data class AppSettings(
     val id: String = "global",
     val employerName: String = "Arbeitgeber",
     val reminderHours: Int = 9,
+    /** Normale Arbeitszeiten, je Wochentag höchstens ein Eintrag. Leer = kein Plan. */
+    val schedule: List<WorkDay> = emptyList(),
+    /** Pause, die automatisch abgezogen wird, wenn keine gestempelt wurde. 0 = aus. */
+    val autoBreakMinutes: Int = 0,
+    /** Ab dieser Schichtlänge (brutto) gilt die automatische Pause. 0 = immer. */
+    val autoBreakAfterMinutes: Int = 0,
+    /** Nachfragen, wenn laut Plan gearbeitet werden sollte, aber nichts erfasst ist. */
+    val missedShiftReminder: Boolean = true,
 )
 
 object RecordTypes {
@@ -102,7 +139,8 @@ object RecordTypes {
     const val ADJUSTMENT = "adjustment"
     const val PAYMENT = "payment"
     const val SETTINGS = "settings"
-    val ALL = setOf(SHIFT, WAGE, ADJUSTMENT, PAYMENT, SETTINGS)
+    const val ABSENCE = "absence"
+    val ALL = setOf(SHIFT, WAGE, ADJUSTMENT, PAYMENT, SETTINGS, ABSENCE)
 }
 
 /** Ein Datensatz, wie er zwischen App, Web und Server synchronisiert wird. */

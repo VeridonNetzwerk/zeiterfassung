@@ -50,6 +50,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Knöpfe der Benachrichtigung „Einstempeln vergessen?" -->
+        <receiver
+            android:name=".service.MissedShiftReceiver"
+            android:exported="false" />
+
         <!-- Homescreen-Widget (Glance) -->
         <receiver
             android:name=".widget.ShiftWidgetReceiver"

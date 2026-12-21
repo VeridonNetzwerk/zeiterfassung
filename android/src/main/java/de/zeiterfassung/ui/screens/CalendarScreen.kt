@@ -70,6 +70,7 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
     val breit = isWide()
     var dialogShift by remember { mutableStateOf<Shift?>(null) }
     var showDialog by remember { mutableStateOf(false) }
+    var abwesenheitDialog by remember { mutableStateOf(false) }
 
     val daysWithShift = remember(state.dataset, month) {
         state.dataset.shifts
@@ -135,6 +136,7 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
                         val date = gridStart.plusDays((week * 7 + day).toLong())
                         val inMonth = YearMonth.from(date) == month
                         val marked = date in daysWithShift
+                        val abwesend = !marked && state.dataset.absences.any { it.date == date.toString() }
                         val gewaehlt = date == selectedDay
                         Box(
                             modifier = Modifier
@@ -148,6 +150,7 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
                                 .background(
                                     when {
                                         marked -> MaterialTheme.colorScheme.primary
+                                        abwesend && inMonth -> MaterialTheme.colorScheme.tertiaryContainer
                                         else -> Color.Transparent
                                     },
                                     shape = MaterialTheme.shapes.small,
@@ -160,6 +163,7 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = when {
                                     marked && inMonth -> MaterialTheme.colorScheme.onPrimary
+                                    abwesend && inMonth -> MaterialTheme.colorScheme.onTertiaryContainer
                                     inMonth -> MaterialTheme.colorScheme.onSurface
                                     else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
                                 },
@@ -188,9 +192,11 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(6.dp))
-                    if (shiftsOfDay.isEmpty()) {
+                    val abwesenheiten = state.dataset.absences.filter { it.date == day.toString() }
+                    if (shiftsOfDay.isEmpty() && abwesenheiten.isEmpty()) {
                         Text("Keine Schichten an diesem Tag.", style = MaterialTheme.typography.bodyMedium)
                     }
+                    abwesenheiten.forEach { a -> AbwesenheitZeile(a) { vm.deleteAbsence(a.id) } }
                     shiftsOfDay.forEach { shift ->
                         ShiftRow(
                             shift = shift,
@@ -206,10 +212,29 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
                     ) {
                         Text("Schicht nachtragen")
                     }
+                    FilledTonalButton(
+                        onClick = { abwesenheitDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                    ) {
+                        Text("Krank oder Urlaub eintragen")
+                    }
                 }
             }
         }
     })
+
+    if (abwesenheitDialog) {
+        AbwesenheitDialog(
+            startIso = (selectedDay ?: LocalDate.now(zone)).toString(),
+            hatPlan = state.dataset.settings.schedule.isNotEmpty(),
+            onDismiss = { abwesenheitDialog = false },
+            onSave = { von, bis, art, stunden, notiz ->
+                vm.addAbsences(von, bis, art, stunden, notiz)
+                abwesenheitDialog = false
+            },
+        )
+    }
 
     if (showDialog) {
         ShiftDialog(

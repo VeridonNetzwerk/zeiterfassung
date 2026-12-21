@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: AppViewModel = viewModel()
             val state by vm.state.collectAsStateWithLifecycle()
-            ZeiterfassungTheme(themeMode = state.themeMode, dynamicColor = state.dynamicColor) {
+            ZeiterfassungTheme(themeMode = state.themeMode, akzent = state.accent) {
                 // Statusleiste passend zum Design: helle Symbole im dunklen Design.
                 val dunkel = LocalIstDunkel.current
                 LaunchedEffect(dunkel) {

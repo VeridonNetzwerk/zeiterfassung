@@ -10,6 +10,7 @@ import com.lowagie.text.Phrase
 import com.lowagie.text.pdf.PdfPCell
 import com.lowagie.text.pdf.PdfPTable
 import com.lowagie.text.pdf.PdfWriter
+import de.zeiterfassung.shared.AbsenceKind
 import de.zeiterfassung.shared.Calculator
 import de.zeiterfassung.shared.Dataset
 import de.zeiterfassung.shared.Format
@@ -36,11 +37,14 @@ class Export(private val zone: ZoneId) {
         s.editedAt?.let { append(", geändert am ").append(Format.dateTime(it, zone)) }
     }
 
+    private fun absenceLabel(k: AbsenceKind) = if (k == AbsenceKind.SICK) "Krank" else "Urlaub"
+
     private fun pauseMinutes(s: Shift, now: Long) = s.breakMillis(now) / 60_000L
 
     fun monthPdf(ds: Dataset, ym: YearMonth, now: Long): ByteArray {
         val m = calc.month(ds, ym, now)
         val shifts = ds.shifts.filter { calc.monthOf(it) == ym }.sortedBy { it.start }
+        val absences = ds.absences.filter { it.date.startsWith(ym.toString()) }.sortedBy { it.date }
         val out = ByteArrayOutputStream()
         val doc = Document(PageSize.A4, 40f, 40f, 40f, 50f)
         PdfWriter.getInstance(doc, out)
@@ -59,6 +63,10 @@ class Export(private val zone: ZoneId) {
             })
         }
         row("Gearbeitet", "${Format.hm(m.workedMinutes)} h")
+        if (m.absenceMinutes > 0) {
+            row("Krank / Urlaub", "${Format.hm(m.absenceMinutes)} h")
+            row("Gesamt", "${Format.hm(m.totalMinutes)} h")
+        }
         m.capMinutes?.let { row("Auszahlungsgrenze", "${Format.hm(it)} h") }
         row("Auszahlbar", "${Format.hm(m.payableMinutes)} h")
         row("Aufs Überstundenkonto", "${Format.signedHm(m.toAccountMinutes)} h")
@@ -80,7 +88,23 @@ class Export(private val zone: ZoneId) {
             table.addCell(PdfPCell(Phrase(it, font(9f, Font.BOLD))).apply { backgroundColor = light; setPadding(5f); borderColor = light })
         }
         val dayFmt = java.time.format.DateTimeFormatter.ofPattern("EE dd.MM.", java.util.Locale.GERMANY)
-        for (s in shifts) {
+        fun absCell(t: String, right: Boolean = false) = PdfPCell(Phrase(t, font(9f))).apply {
+            setPadding(5f); borderColor = light
+            if (right) horizontalAlignment = Element.ALIGN_RIGHT
+        }
+        // Schichten und Krank/Urlaub nach Datum gemischt.
+        val rows: List<Pair<LocalDate, Any>> = (shifts.map { calc.dateOf(it.start) to it } +
+            absences.map { LocalDate.parse(it.date) to it }).sortedBy { it.first }
+        for ((day, item) in rows) {
+            if (item is de.zeiterfassung.shared.Absence) {
+                table.addCell(absCell(dayFmt.format(day)))
+                table.addCell(PdfPCell(Phrase(absenceLabel(item.kind), font(9f, Font.BOLD))).apply { colspan = 3; setPadding(5f); borderColor = light })
+                table.addCell(absCell(Format.hm(item.minutes), right = true))
+                table.addCell(absCell("eingetragen"))
+                table.addCell(absCell(item.note))
+                continue
+            }
+            val s = item as Shift
             val edited = s.editedAt != null || s.origin == Origin.MANUAL
             fun cell(t: String, right: Boolean = false, c: Color? = null) = PdfPCell(Phrase(t, font(9f, Font.NORMAL, c ?: Color(0x1B, 0x2A, 0x20)))).apply {
                 setPadding(5f); borderColor = light
@@ -93,13 +117,17 @@ class Export(private val zone: ZoneId) {
             val pausenZeiten = Format.breaks(s, zone)
             table.addCell(cell(
                 if (s.breaks.isEmpty()) "keine"
-                else "${pauseMinutes(s, now)} min" + if (s.breaks.any { it.start != null }) "\n$pausenZeiten" else "",
+                else "${pauseMinutes(s, now)} min" + when {
+                    s.breaks.any { it.start != null } -> "\n$pausenZeiten"
+                    s.breaks.all { it.auto } -> "\n(automatisch)"
+                    else -> ""
+                },
             ))
             table.addCell(cell(Format.hm(s.workedMinutes(now)), right = true))
             table.addCell(cell(originText(s), c = if (edited) Color(0x8A, 0x5A, 0x00) else null))
             table.addCell(cell(s.note))
         }
-        if (shifts.isEmpty()) {
+        if (rows.isEmpty()) {
             table.addCell(PdfPCell(Phrase("Keine Schichten in diesem Monat.", font(9f))).apply { colspan = 7; setPadding(6f); borderColor = light })
         }
         doc.add(table)
@@ -118,6 +146,19 @@ class Export(private val zone: ZoneId) {
     fun csv(ds: Dataset, from: LocalDate, to: LocalDate, now: Long): String {
         val sb = StringBuilder("\uFEFF") // BOM, damit Excel Umlaute richtig zeigt
         sb.append("Datum;Beginn;Ende;Pause (min);Pausenzeiten;Arbeitszeit (h:mm);Arbeitszeit (Dezimal);Erfassung;Notiz\r\n")
+        ds.absences.mapNotNull { a -> runCatching { LocalDate.parse(a.date) }.getOrNull()?.let { it to a } }
+            .filter { (d, _) -> !d.isBefore(from) && !d.isAfter(to) }
+            .forEach { (d, a) ->
+                sb.append(
+                    listOf(
+                        "%02d.%02d.%d".format(d.dayOfMonth, d.monthValue, d.year), "", "", "", "",
+                        Format.hm(a.minutes),
+                        "%.2f".format(java.util.Locale.GERMANY, a.minutes / 60.0),
+                        absenceLabel(a.kind),
+                        a.note,
+                    ).joinToString(";") { csvField(it) }
+                ).append("\r\n")
+            }
         ds.shifts.filter { val d = calc.dateOf(it.start); !d.isBefore(from) && !d.isAfter(to) }
             .sortedBy { it.start }
             .forEach { s ->

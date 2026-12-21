@@ -21,7 +21,17 @@ The app and the web interface are in German.
 - **Breaks with times**, so they can be proven, whether clocked live or entered
   later (any number per shift).
 - **Reminder** if you are still clocked in after 9 hours (configurable).
-- **Light, dark or follow the system**, in the app and in the web interface.
+- **Work schedule**: enter your usual hours per weekday. If nothing is clocked
+  15 minutes after a planned start, the app sends a notification ("Forgot to
+  clock in?") with buttons to enter the standard times or mark the day as sick
+  or vacation. Or just dismiss it.
+- **Sick days and vacation**: enter single days or a date range. A range only
+  counts your scheduled work days. These days count like worked hours.
+- **Automatic break**: if you never clock breaks, a fixed break (for example
+  30 minutes) is deducted at clock-out, optionally only from a certain shift
+  length. It is marked as "automatic" in the record.
+- **Light, dark or follow the system**, with several accent colors, in the app
+  and in the web interface.
 - **Offline first**: every change is stored locally on the phone first (Room
   database), and a background sync exchanges it with the server.
 - **Pay calculation** without surcharges: an hourly wage with a start date, or a

@@ -16,6 +16,8 @@ class App : Application() {
         controller = AppController(this)
         // Periodischen Sync sicherstellen; laufende Schicht ggf. wieder aufbauen.
         SyncWorker.schedulePeriodic(this)
+        de.zeiterfassung.service.MissedShiftWorker.schedule(this)
+        de.zeiterfassung.service.MissedShiftWorker.checkNow(this)
         controller.resumeIfShiftRunning()
     }
 
@@ -34,7 +36,7 @@ class App : Application() {
             "Erinnerungen",
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "Erinnert, wenn eine Schicht länger läuft als eingestellt."
+            description = "Erinnert, wenn eine Schicht länger läuft als eingestellt oder das Einstempeln vergessen wurde."
         }
         manager.createNotificationChannel(schicht)
         manager.createNotificationChannel(erinnerung)

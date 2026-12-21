@@ -35,4 +35,23 @@ class ExportPausenTest {
         val pdf = Export(zone).monthPdf(ds, YearMonth.of(2026, 12), t("2026-12-20T10:00"))
         assertTrue(pdf.size > 1000)
     }
+
+    private val mitAbwesenheit = ds.copy(
+        shifts = ds.shifts + Shift("b", t("2026-12-02T08:00"), t("2026-12-02T14:00"),
+            breaks = listOf(Break(minutes = 30, auto = true))),
+        absences = listOf(de.zeiterfassung.shared.Absence("k", "2026-12-03", de.zeiterfassung.shared.AbsenceKind.SICK, 360)),
+    )
+
+    @Test
+    fun `CSV enthaelt Krank und automatische Pause`() {
+        val csv = Export(zone).csv(mitAbwesenheit, LocalDate.parse("2026-12-01"), LocalDate.parse("2026-12-31"), t("2026-12-20T10:00"))
+        assertTrue(csv.contains("03.12.2026;;;;;6:00;6,00;Krank;"), csv)
+        assertTrue(csv.contains(";30;30 min (automatisch);5:30;"), csv)
+    }
+
+    @Test
+    fun `PDF mit Krank und automatischer Pause`() {
+        val pdf = Export(zone).monthPdf(mitAbwesenheit, YearMonth.of(2026, 12), t("2026-12-20T10:00"))
+        assertTrue(pdf.size > 1000)
+    }
 }

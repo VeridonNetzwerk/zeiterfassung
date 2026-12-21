@@ -1,7 +1,12 @@
 package de.zeiterfassung.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -68,6 +73,7 @@ import java.time.ZoneId
 private enum class Seite(val titel: String) {
     KONTO("Überstundenkonto"),
     LOHN("Lohn & Auszahlungsgrenze"),
+    PLAN("Arbeitszeiten & Pause"),
     SERVER("Server & Anmeldung"),
     ALLGEMEIN("Arbeitgeber & Erinnerung"),
     DARSTELLUNG("Design"),
@@ -137,6 +143,8 @@ private fun ColumnScope.Liste(state: UiState, ausgewaehlt: Seite?, waehle: (Seit
             regel?.let { regelText(it) } ?: "Noch nicht eingerichtet",
             ausgewaehlt, waehle, warnung = regel == null,
         )
+        Trenner()
+        Eintrag(Seite.PLAN, planText(dataset.settings), ausgewaehlt, waehle)
     }
     Text(
         "Einstellungen",
@@ -148,8 +156,8 @@ private fun ColumnScope.Liste(state: UiState, ausgewaehlt: Seite?, waehle: (Seit
     Gruppe {
         Eintrag(
             Seite.DARSTELLUNG,
-            when (state.themeMode) { "hell" -> "Hell"; "dunkel" -> "Dunkel"; else -> "Wie das Handy" } +
-                if (state.dynamicColor) " · Farben vom Hintergrundbild" else "",
+            when (state.themeMode) { "hell" -> "Hell"; "dunkel" -> "Dunkel"; else -> "Wie das Handy" } + " · " +
+                (de.zeiterfassung.ui.AKZENTE.firstOrNull { it.id == state.accent }?.name ?: "Farben vom Hintergrundbild"),
             ausgewaehlt, waehle,
         )
         Trenner()
@@ -243,6 +251,7 @@ private fun ColumnScope.Unterseite(seite: Seite, vm: AppViewModel, state: UiStat
     when (seite) {
         Seite.KONTO -> KontoSeite(vm, state)
         Seite.LOHN -> LohnSeite(vm, state)
+        Seite.PLAN -> PlanSeite(vm, state)
         Seite.SERVER -> ServerSeite(vm, state)
         Seite.ALLGEMEIN -> AllgemeinSeite(vm, state)
         Seite.DARSTELLUNG -> DarstellungSeite(vm, state)
@@ -566,14 +575,120 @@ private fun DarstellungSeite(vm: AppViewModel, state: UiState) {
         }
         Hinweis("„Wie Handy“ folgt dem dunklen Design deines Handys automatisch.")
     }
+    Abschnitt("Farbe") {
+        val dunkel = de.zeiterfassung.ui.LocalIstDunkel.current
+        val optionen = de.zeiterfassung.ui.AKZENTE.map { Triple(it.id, it.name, if (dunkel) it.dunkel else it.hell) } +
+            if (android.os.Build.VERSION.SDK_INT >= 31) listOf(
+                Triple(de.zeiterfassung.ui.AKZENT_DYNAMISCH, "Hintergrundbild", MaterialTheme.colorScheme.primary)
+            ) else emptyList()
+        optionen.chunked(4).forEach { reihe ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                reihe.forEach { (id, name, farbe) ->
+                    val gewaehlt = state.accent == id
+                    Column(
+                        Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable { vm.setAccent(id) }.padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier.size(44.dp).clip(CircleShape).background(farbe)
+                                .then(if (gewaehlt) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (gewaehlt) Icon(
+                                painterResource(R.drawable.ic_check), contentDescription = "Gewählt",
+                                tint = if (dunkel) Color.Black else Color.White,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                }
+                repeat(4 - reihe.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 31) Hinweis("„Hintergrundbild“ übernimmt die Farben deines Handy-Hintergrunds.")
+    }
+}
+
+// ---------- Arbeitszeiten & Pause
+
+private fun planText(s: de.zeiterfassung.shared.AppSettings): String {
+    val tage = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+    val plan = if (s.schedule.isEmpty()) "Kein Arbeitsplan" else s.schedule.sortedBy { it.day }.joinToString(", ") { tage[it.day - 1] }
+    val pause = if (s.autoBreakMinutes > 0) " · ${s.autoBreakMinutes} min Pause" else ""
+    return plan + pause
+}
+
+@Composable
+private fun PlanSeite(vm: AppViewModel, state: UiState) {
+    val settings = state.dataset.settings
+    // Je Wochentag: aktiv, von, bis. Neu geladen, wenn sich der gespeicherte Plan ändert.
+    val aktiv = remember(settings.schedule) { androidx.compose.runtime.mutableStateMapOf<Int, Boolean>().apply { (1..7).forEach { d -> put(d, settings.schedule.any { it.day == d }) } } }
+    val von = remember(settings.schedule) { androidx.compose.runtime.mutableStateMapOf<Int, String>().apply { (1..7).forEach { d -> put(d, settings.schedule.firstOrNull { it.day == d }?.start ?: "") } } }
+    val bis = remember(settings.schedule) { androidx.compose.runtime.mutableStateMapOf<Int, String>().apply { (1..7).forEach { d -> put(d, settings.schedule.firstOrNull { it.day == d }?.end ?: "") } } }
+    var pause by remember(settings.autoBreakMinutes) { mutableStateOf(if (settings.autoBreakMinutes > 0) settings.autoBreakMinutes.toString() else "") }
+    var ab by remember(settings.autoBreakAfterMinutes) { mutableStateOf(if (settings.autoBreakAfterMinutes > 0) Format.hm(settings.autoBreakAfterMinutes.toLong()) else "") }
+    var nachfragen by remember(settings.missedShiftReminder) { mutableStateOf(settings.missedShiftReminder) }
+
+    Abschnitt("Normale Arbeitszeiten") {
+        Hinweis("Trag ein, wann du normalerweise arbeitest. Ist dann nach 15 Minuten nichts gestempelt, fragt die App nach.")
+        (1..7).forEach { d ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(Format.weekdayName(d), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(checked = aktiv[d] == true, onCheckedChange = { an ->
+                    aktiv[d] = an
+                    if (an && von[d].isNullOrBlank()) {
+                        // Vom letzten aktiven Tag übernehmen, damit man nicht alles neu tippt.
+                        val vorlage = (d - 1 downTo 1).firstOrNull { aktiv[it] == true }
+                        von[d] = vorlage?.let { von[it] } ?: "08:00"
+                        bis[d] = vorlage?.let { bis[it] } ?: "16:30"
+                    }
+                })
+            }
+            if (aktiv[d] == true) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    de.zeiterfassung.ui.ZeitFeld("von", von[d] ?: "", { von[d] = it }, Modifier.weight(1f))
+                    de.zeiterfassung.ui.ZeitFeld("bis", bis[d] ?: "", { bis[d] = it }, Modifier.weight(1f))
+                }
+            }
+            if (d == 7) Hinweis("Sonntags ist in Deutschland Arbeit nur in Ausnahmen erlaubt, z. B. in Gastronomie oder Pflege.")
+            if (d < 7) Trenner()
+        }
+    }
+    Abschnitt("Pause automatisch abziehen") {
+        Hinweis("Wenn du keine Pause stempelst, zieht die App beim Ausstempeln diese Pause ab. Sie steht dann als „automatisch“ im Nachweis.")
+        OutlinedTextField(
+            pause, { pause = it.filter(Char::isDigit).take(3) },
+            label = { Text("Pause in Minuten") }, placeholder = { Text("z. B. 30, leer = aus") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        OutlinedTextField(
+            ab, { ab = it },
+            label = { Text("Erst ab Schichtlänge (Stunden)") }, placeholder = { Text("leer = immer, z. B. 6") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        Hinweis("Gesetzlich gilt: ab 6 Stunden mindestens 30 Minuten, ab 9 Stunden 45 Minuten.")
+    }
     Abschnitt {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
-                Text("Farben vom Hintergrundbild", style = MaterialTheme.typography.bodyLarge)
-                Hinweis("Aus: die App bleibt grün.")
+                Text("Nachfragen, wenn nichts gestempelt ist", style = MaterialTheme.typography.bodyLarge)
+                Hinweis("Mit Knöpfen für Standardzeit, Krank und Urlaub.")
             }
             Spacer(Modifier.size(12.dp))
-            Switch(checked = state.dynamicColor, onCheckedChange = vm::setDynamicColor)
+            Switch(checked = nachfragen, onCheckedChange = { nachfragen = it })
         }
     }
+    Button(
+        onClick = {
+            vm.saveSchedule(
+                (1..7).filter { aktiv[it] == true }.associateWith { (von[it] ?: "") to (bis[it] ?: "") },
+                pause, ab, nachfragen,
+            )
+        },
+        modifier = Modifier.fillMaxWidth().height(52.dp),
+        shape = CircleShape,
+    ) { Text("Speichern") }
 }

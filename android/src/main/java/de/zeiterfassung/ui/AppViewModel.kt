@@ -28,10 +28,13 @@ data class UiState(
     val lastSyncAt: Long? = null,
     val lastSyncError: String? = null,
     val serverUrl: String = "",
-    val dynamicColor: Boolean = false,
+    /** Akzentfarbe: id aus AKZENTE oder "dynamisch". */
+    val accent: String = "gruen",
     val loggedIn: Boolean = false,
     /** "system", "hell" oder "dunkel". */
     val themeMode: String = "system",
+    /** Datum (ISO), an dem „Heute nicht nachfragen" gewählt wurde. */
+    val missedDismissed: String? = null,
 )
 
 /** Zwischenhalter: combine unterstützt max. 5 direkte Flow-Parameter. */
@@ -42,6 +45,8 @@ private data class SyncMeta(
     val lastError: String?,
     val serverUrl: String,
 )
+
+private data class Anzeige(val accent: String, val loggedIn: Boolean, val themeMode: String, val missedDismissed: String?)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -58,10 +63,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             SyncMeta(dataset, outboxCount, lastSyncAt, lastError, serverUrl)
         },
         combine(
-            controller.tokenStore.dynamicColorFlow(),
+            controller.tokenStore.accentFlow(),
             controller.tokenStore.hasTokenFlow(),
             controller.tokenStore.themeModeFlow(),
-        ) { dynamicColor, loggedIn, themeMode -> Triple(dynamicColor, loggedIn, themeMode) },
+            controller.store.missedDismissedFlow(),
+        ) { accent, loggedIn, themeMode, dismissed -> Anzeige(accent, loggedIn, themeMode, dismissed) },
     ) { meta, display ->
         UiState(
             dataset = meta.dataset,
@@ -69,9 +75,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             lastSyncAt = meta.lastSyncAt?.toLongOrNull(),
             lastSyncError = meta.lastError?.takeIf { it.isNotEmpty() },
             serverUrl = meta.serverUrl,
-            dynamicColor = display.first,
-            loggedIn = display.second,
-            themeMode = display.third,
+            accent = display.accent,
+            loggedIn = display.loggedIn,
+            themeMode = display.themeMode,
+            missedDismissed = display.missedDismissed,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState())
 
@@ -182,7 +189,65 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setDynamicColor(on: Boolean) = controller.setDynamicColor(on)
+    fun setAccent(accent: String) = controller.setAccent(accent)
+
+    // ---------- Arbeitsplan, Krank/Urlaub, vergessene Schicht ----------
+
+    /** [tage]: Wochentag 1–7 → (von, bis) als "HH:MM"; nur aktive Tage. */
+    fun saveSchedule(tage: Map<Int, Pair<String, String>>, autoBreakInput: String, afterHoursInput: String, reminder: Boolean) {
+        viewModelScope.launch {
+            val plan = mutableListOf<de.zeiterfassung.shared.WorkDay>()
+            for ((day, zeiten) in tage.toSortedMap()) {
+                val von = de.zeiterfassung.ui.parseUhrzeit(zeiten.first)
+                val bis = de.zeiterfassung.ui.parseUhrzeit(zeiten.second)
+                if (von == null || bis == null) {
+                    _messages.emit("${Format.weekdayName(day)}: bitte Beginn und Ende angeben (z. B. 08:00).")
+                    return@launch
+                }
+                if (von == bis) {
+                    _messages.emit("${Format.weekdayName(day)}: Beginn und Ende sind gleich.")
+                    return@launch
+                }
+                plan += de.zeiterfassung.shared.WorkDay(day, de.zeiterfassung.ui.uhrzeitText(von.first, von.second), de.zeiterfassung.ui.uhrzeitText(bis.first, bis.second))
+            }
+            val pause = autoBreakInput.trim().ifEmpty { "0" }.toIntOrNull()
+            if (pause == null || pause !in 0..240) {
+                _messages.emit("Die automatische Pause muss zwischen 0 und 240 Minuten liegen.")
+                return@launch
+            }
+            val ab = Format.parseHours(afterHoursInput.trim().ifEmpty { "0" })
+            if (ab == null || ab < 0 || ab > 24 * 60) {
+                _messages.emit("„Ab Schichtlänge“ bitte in Stunden angeben, z. B. 6 oder 0.")
+                return@launch
+            }
+            val error = controller.saveSchedule(plan, pause, ab.toInt(), reminder)
+            _messages.emit(error ?: "Arbeitsplan gespeichert.")
+        }
+    }
+
+    fun addAbsences(fromIso: String, toIso: String, kind: de.zeiterfassung.shared.AbsenceKind, hoursInput: String, note: String) {
+        viewModelScope.launch {
+            val minutes = if (hoursInput.isBlank()) null else Format.parseHours(hoursInput)
+            if (hoursInput.isNotBlank() && (minutes == null || minutes < 0)) {
+                _messages.emit("Bitte Stunden pro Tag im Format 6 oder 6:30 eingeben.")
+                return@launch
+            }
+            val error = controller.addAbsences(fromIso, toIso, kind, minutes, note)
+            _messages.emit(error ?: if (kind == de.zeiterfassung.shared.AbsenceKind.SICK) "Krank eingetragen." else "Urlaub eingetragen.")
+        }
+    }
+
+    fun deleteAbsence(id: String) {
+        viewModelScope.launch { _messages.emit(controller.deleteAbsence(id) ?: "Eintrag gelöscht.") }
+    }
+
+    fun fillStandardToday() {
+        viewModelScope.launch { _messages.emit(controller.fillStandardToday() ?: "Standardzeit eingetragen.") }
+    }
+
+    fun dismissMissedToday() {
+        viewModelScope.launch { controller.dismissMissedToday() }
+    }
     fun setThemeMode(mode: String) = controller.setThemeMode(mode)
 
     fun changeStamps(shiftId: String, changes: List<de.zeiterfassung.StampChange>) {

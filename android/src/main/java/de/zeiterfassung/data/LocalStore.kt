@@ -8,6 +8,7 @@ import de.zeiterfassung.db.RecordEntity
 import de.zeiterfassung.db.ShiftHistoryEntity
 import de.zeiterfassung.db.ZJsonHolder
 import de.zeiterfassung.security.TokenStore
+import de.zeiterfassung.shared.Absence
 import de.zeiterfassung.shared.AppSettings
 import de.zeiterfassung.shared.Break
 import de.zeiterfassung.shared.Calculator
@@ -110,7 +111,8 @@ class LocalStore(private val context: Context, db: AppDb) {
         val now = System.currentTimeMillis()
         // Eine Schicht dauert mindestens 1 Minute; vorher wird nicht ausgestempelt.
         if (now - running.start < de.zeiterfassung.shared.MIN_SHIFT_MILLIS) return false
-        val ended = running.copy(end = now)
+        // Keine Pause gestempelt: die automatische Pause laut Einstellung zählt.
+        val ended = calc.withAutoBreak(running.copy(end = now), datasetOnce().settings)
         saveShift(ended, validate = false) // Ausstempeln lehnt nie ab
         return true
     }
@@ -195,7 +197,7 @@ class LocalStore(private val context: Context, db: AppDb) {
             breaks += Break(start = von, end = bis)
         }
         if (pauseOhneUhrzeitMinuten > 0) breaks += Break(minutes = pauseOhneUhrzeitMinuten)
-        val shift = Shift(
+        var shift = Shift(
             id = id,
             start = startMillis,
             end = endMillis,
@@ -204,6 +206,8 @@ class LocalStore(private val context: Context, db: AppDb) {
             origin = existing?.origin ?: Origin.MANUAL,
             editedAt = existing?.editedAt,
         )
+        // Neu nachgetragen und ohne Pause: automatische Pause laut Einstellung.
+        if (existing == null) shift = calc.withAutoBreak(shift, datasetOnce().settings)
         return saveShift(shift, validate = true)
     }
 
@@ -265,6 +269,30 @@ class LocalStore(private val context: Context, db: AppDb) {
         return null
     }
 
+    suspend fun saveAbsence(absence: Absence): String? {
+        if (runCatching { java.time.LocalDate.parse(absence.date) }.isFailure) return "Bitte ein gültiges Datum angeben."
+        if (absence.minutes < 0) return "Die Stunden dürfen nicht negativ sein."
+        writeRecord(RecordTypes.ABSENCE, absence.id, absence)
+        return null
+    }
+
+    suspend fun deleteAbsence(id: String) = writeTombstone(RecordTypes.ABSENCE, id)
+
+    /** „Heute nicht nachfragen": Datum (ISO), an dem die Frage nach der vergessenen Schicht weggeklickt wurde. */
+    fun missedDismissedFlow(): Flow<String?> = meta.observeValue("missedDismissed")
+
+    suspend fun missedDismissed(): String? = meta.getValue("missedDismissed")
+
+    suspend fun setMissedDismissed(dateIso: String) {
+        meta.set(MetaEntity("missedDismissed", dateIso))
+    }
+
+    suspend fun missedNotified(): String? = meta.getValue("missedNotified")
+
+    suspend fun setMissedNotified(dateIso: String) {
+        meta.set(MetaEntity("missedNotified", dateIso))
+    }
+
     suspend fun saveSettings(settings: AppSettings): String? {
         writeRecord(RecordTypes.SETTINGS, settings.id, settings)
         return null
@@ -279,6 +307,7 @@ class LocalStore(private val context: Context, db: AppDb) {
             RecordTypes.WAGE -> ZJsonHolder.json.encodeToString(WageRule.serializer(), obj as WageRule)
             RecordTypes.ADJUSTMENT -> ZJsonHolder.json.encodeToString(OvertimeAdjustment.serializer(), obj as OvertimeAdjustment)
             RecordTypes.PAYMENT -> ZJsonHolder.json.encodeToString(MonthPayment.serializer(), obj as MonthPayment)
+            RecordTypes.ABSENCE -> ZJsonHolder.json.encodeToString(Absence.serializer(), obj as Absence)
             else -> ZJsonHolder.json.encodeToString(AppSettings.serializer(), obj as AppSettings)
         }
         val existing = records.get(type, id)

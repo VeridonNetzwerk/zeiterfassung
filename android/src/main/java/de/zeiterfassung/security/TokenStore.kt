@@ -29,6 +29,7 @@ object PrefsKeys {
     val DEVICE_TOKEN = stringPreferencesKey("device_token")
     val DYNAMIC_COLOR = stringPreferencesKey("dynamic_color")
     val THEME_MODE = stringPreferencesKey("theme_mode")
+    val ACCENT = stringPreferencesKey("accent")
 }
 
 /**
@@ -113,6 +114,16 @@ class TokenStore(private val context: Context) {
 
     suspend fun setDynamicColor(on: Boolean) {
         context.prefsDataStore.edit { it[PrefsKeys.DYNAMIC_COLOR] = if (on) "1" else "0" }
+    }
+
+    /** Akzentfarbe. Früher gab es nur „Farben vom Hintergrundbild“ an/aus. */
+    fun accentFlow(): Flow<String> =
+        context.prefsDataStore.data
+            .catch { emit(emptyPreferences()) }
+            .map { it[PrefsKeys.ACCENT] ?: if (it[PrefsKeys.DYNAMIC_COLOR] == "1") "dynamisch" else "gruen" }
+
+    suspend fun setAccent(accent: String) {
+        context.prefsDataStore.edit { it[PrefsKeys.ACCENT] = accent }
     }
 
     /** Design: "system" (wie das Handy), "hell" oder "dunkel". */

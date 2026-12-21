@@ -16,6 +16,7 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
+import io.ktor.client.statement.bodyAsText
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
@@ -382,5 +383,34 @@ class ServerTest {
         val api = client.get("/api/v1/unbekannt")
         assertEquals(HttpStatusCode.NotFound, api.status)
         assertTrue(api.body<ErrorResponse>().error.isNotEmpty())
+    }
+
+    @Test
+    fun `Krank-und-Urlaub-werden-synchronisiert-und-im-Monat-gezaehlt`() = testApplication {
+        val app = newApp()
+        application { module(app) }
+        val client = jsonClient()
+        richteEinrichtungEin(client)
+        val login = client.post("/api/v1/app/login") {
+            contentType(ContentType.Application.Json); setBody(LoginRequest("flo", "ein-langes-passwort", "Pixel"))
+        }.body<AppLoginResponse>()
+        val absence = de.zeiterfassung.shared.Absence("k1", "2026-11-16", de.zeiterfassung.shared.AbsenceKind.SICK, 360)
+        val record = SyncRecord(RecordTypes.ABSENCE, "k1", ZJson.encodeToJsonElement(de.zeiterfassung.shared.Absence.serializer(), absence), 1)
+        val r = client.post("/api/v1/sync") {
+            bearerAuth(login.token); contentType(ContentType.Application.Json)
+            setBody(SyncRequest(0, listOf(record)))
+        }
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        val month = app.monthDetail(java.time.YearMonth.of(2026, 11))
+        assertEquals(360L, month.summary.absenceMinutes)
+        assertEquals(1, month.absences.size)
+
+        // Falsche ID im Inhalt wird abgelehnt.
+        val falsch = record.copy(id = "anders")
+        val r2 = client.post("/api/v1/sync") {
+            bearerAuth(login.token); contentType(ContentType.Application.Json)
+            setBody(SyncRequest(0, listOf(falsch)))
+        }
+        assertEquals(HttpStatusCode.BadRequest, r2.status)
     }
 }

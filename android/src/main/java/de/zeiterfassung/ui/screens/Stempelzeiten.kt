@@ -91,6 +91,11 @@ fun StempelzeitenKarte(dataset: Dataset, now: Long, vm: AppViewModel) {
         .sortedBy { it.start }
     val zeilen = schichten.flatMap { abschnitte(it) }
     val ohneUhrzeit = schichten.sumOf { s -> s.breaks.sumOf { it.minutes ?: 0 } }
+    val automatisch = schichten.isNotEmpty() && schichten.all { s -> s.breaks.none { it.minutes != null && !it.auto } }
+    val abwesenheiten = dataset.absences.filter { it.date == heute.toString() }
+    // Läuft eine Schicht ohne gestempelte Pause, kommt beim Ausstempeln die automatische dazu.
+    val laufend = schichten.firstOrNull { it.running }
+    val kommtAutomatisch = laufend != null && laufend.breaks.isEmpty() && dataset.settings.autoBreakMinutes > 0
     val gearbeitet = schichten.sumOf { it.workedMinutes(now) }
 
     var bearbeiten by remember { mutableStateOf<Abschnitt?>(null) }
@@ -112,7 +117,10 @@ fun StempelzeitenKarte(dataset: Dataset, now: Long, vm: AppViewModel) {
                 }
             }
             Spacer(Modifier.height(4.dp))
-            if (zeilen.isEmpty()) {
+            abwesenheiten.forEach { a ->
+                Column(Modifier.padding(horizontal = 20.dp)) { AbwesenheitZeile(a) { vm.deleteAbsence(a.id) } }
+            }
+            if (zeilen.isEmpty() && abwesenheiten.isEmpty()) {
                 Text(
                     "Noch nichts gestempelt. Jeder Abschnitt erscheint hier mit von und bis.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -121,9 +129,19 @@ fun StempelzeitenKarte(dataset: Dataset, now: Long, vm: AppViewModel) {
                 )
             }
             zeilen.forEach { a -> AbschnittZeile(a, now, zone) { bearbeiten = a } }
+            if (kommtAutomatisch) {
+                Text(
+                    "Ohne gestempelte Pause werden beim Ausstempeln ${dataset.settings.autoBreakMinutes} min abgezogen" +
+                        if (dataset.settings.autoBreakAfterMinutes > 0) " (ab ${Format.hm(dataset.settings.autoBreakAfterMinutes.toLong())} h Schicht)." else ".",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+            }
             if (ohneUhrzeit > 0) {
                 Text(
-                    "Dazu $ohneUhrzeit min Pause ohne Uhrzeit",
+                    if (automatisch) "Dazu $ohneUhrzeit min Pause, automatisch abgezogen"
+                    else "Dazu $ohneUhrzeit min Pause ohne Uhrzeit",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),

@@ -20,9 +20,70 @@ function aktuellesThema() {
 function setzeThema(t) {
   localStorage.setItem("ze-thema", t);
   document.documentElement.dataset.theme = t;
+  if (typeof wendeFarbeAn === "function") wendeFarbeAn();
 }
 
 document.documentElement.dataset.theme = aktuellesThema();
+
+/* Akzentfarben wie in der App: [hell, hell-Fläche, dunkel, dunkel-Fläche]. */
+const FARBEN = {
+  gruen: { name: "Grün", werte: null },
+  petrol: { name: "Petrol", werte: ["#00686D", "#C3EBEC", "#7FD3D6", "#0B4F53"] },
+  blau: { name: "Blau", werte: ["#1F5CA6", "#D5E3F8", "#9EC3F3", "#1C4372"] },
+  lila: { name: "Lila", werte: ["#6747A6", "#E5DBF8", "#CBB7F5", "#47317C"] },
+  beere: { name: "Beere", werte: ["#A42F57", "#F8D8E2", "#F3A8C0", "#762342"] },
+  orange: { name: "Orange", werte: ["#9C4E0B", "#FBDFC6", "#F4B37C", "#6B380C"] },
+};
+
+function aktuelleFarbe() {
+  const f = localStorage.getItem("ze-farbe");
+  return FARBEN[f] ? f : "gruen";
+}
+
+/** Mischt zwei Hex-Farben: anteil 0 = a, 1 = b. */
+function mische(a, b, anteil) {
+  const z = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const [x, y] = [z(a), z(b)];
+  return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * anteil).toString(16).padStart(2, "0")).join("");
+}
+
+/** Setzt die Akzentfarbe als CSS-Variablen; Grün nutzt die Werte aus style.css. */
+function wendeFarbeAn() {
+  const st = document.documentElement.style;
+  const namen = ["--green", "--green-soft", "--green-tint", "--bg", "--surface", "--line", "--border", "--on-green", "--text"];
+  namen.forEach((n) => st.removeProperty(n));
+  const werte = FARBEN[aktuelleFarbe()].werte;
+  if (!werte) return;
+  const thema = aktuellesThema();
+  const dunkel = thema === "dark" || (thema === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const [hell, hellF, dunk, dunkF] = werte;
+  if (dunkel) {
+    st.setProperty("--green", dunk);
+    st.setProperty("--green-soft", mische("#1A1C1B", dunkF, 0.75));
+    st.setProperty("--green-tint", mische("#141615", dunkF, 0.3));
+    st.setProperty("--bg", mische("#111312", dunkF, 0.18));
+    st.setProperty("--surface", mische("#1A1C1B", dunkF, 0.22));
+    st.setProperty("--line", mische("#252826", dunkF, 0.3));
+    st.setProperty("--border", mische("#3C403D", dunkF, 0.35));
+    st.setProperty("--on-green", mische("#000000", dunkF, 0.6));
+  } else {
+    st.setProperty("--green", hell);
+    st.setProperty("--green-soft", hellF);
+    st.setProperty("--green-tint", mische("#F1F2F1", hellF, 0.45));
+    st.setProperty("--bg", mische("#F7F7F6", hellF, 0.22));
+    st.setProperty("--line", mische("#F0F1F0", hellF, 0.3));
+    st.setProperty("--border", mische("#D9DBD9", hellF, 0.45));
+    st.setProperty("--text", mische("#1C1D1C", hell, 0.12));
+  }
+}
+
+function setzeFarbe(f) {
+  localStorage.setItem("ze-farbe", f);
+  wendeFarbeAn();
+}
+
+wendeFarbeAn();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", wendeFarbeAn);
 
 /* ==================== Kleine DOM-Hilfen ==================== */
 
@@ -245,6 +306,7 @@ function datasetAusRecords(records) {
     buchungen: hole("adjustment").sort((a, b) => String(a.date).localeCompare(String(b.date))),
     zahlungen: hole("payment"),
     einstellungen: hole("settings")[0] || { id: "global", employerName: "Arbeitgeber", reminderHours: 9 },
+    abwesenheiten: hole("absence").sort((a, b) => String(a.date).localeCompare(String(b.date))),
   };
 }
 
@@ -345,7 +407,7 @@ function pauseMillis(s, jetzt) {
 /** Pausen als Text wie Format.breaks: "12:00–12:30, 16:00–16:15" bzw. "30 min". */
 function pausenText(s) {
   return (s.breaks || []).map((b) => {
-    if (b.minutes != null) return `${b.minutes} min`;
+    if (b.minutes != null) return `${b.minutes} min${b.auto ? " (automatisch)" : ""}`;
     if (b.start != null && b.end != null) return `${formatZeit(b.start)}–${formatZeit(b.end)}`;
     if (b.start != null) return `${formatZeit(b.start)}–…`;
     return "";
@@ -645,7 +707,7 @@ async function zeigeUebersicht(main, parameter) {
   const kacheln = h("div", { class: "kacheln" },
     h("div", { class: "kachel" },
       h("small", {}, `${monthName(cm.yearMonth)} bisher`),
-      h("b", { class: "tnum" }, `${hm(cm.workedMinutes)} h`),
+      h("b", { class: "tnum" }, `${hm(cm.totalMinutes ?? cm.workedMinutes)} h`),
       h("span", { class: "zusatz" }, cm.capMinutes != null
         ? `von ${hm(cm.capMinutes)} h auszahlbar`
         : "noch keine Lohnregel")),
@@ -681,7 +743,7 @@ function balkenChart(uebersicht) {
   const labelHoehe = 24;
   const maxMinuten = Math.max(60,
     grenze != null ? grenze : 0,
-    ...monate.map((m) => m.workedMinutes));
+    ...monate.map((m) => m.totalMinutes ?? m.workedMinutes));
 
   const Balken = [];
   for (const m of monate) {
@@ -707,7 +769,7 @@ function balkenChart(uebersicht) {
     h("div", { class: "balken_chart", role: "img", "aria-label": `Balkendiagramm der Stunden pro Monat ${uebersicht.year}` },
       grenzlinie, Balken),
     h("div", { class: "legende" },
-      h("span", {}, h("i", { style: "background:#1E6B3B" }), "auszahlbar"),
+      h("span", {}, h("i", { style: "background:var(--green)" }), "auszahlbar"),
       h("span", {}, h("i", { style: "background:#E9B949" }), "aufs Konto"),
       grenze != null ? h("span", {}, "Grenze pro Monat") : null));
 }
@@ -740,7 +802,7 @@ function monatsTabelle(uebersicht) {
 
     return h("tr", {},
       h("td", {}, h("a", { href: `#monate?ym=${m.yearMonth}` }, monthName(m.yearMonth))),
-      h("td", { class: "zahl tnum" }, hm(m.workedMinutes)),
+      h("td", { class: "zahl tnum" }, hm(m.totalMinutes ?? m.workedMinutes)),
       h("td", { class: "zahl tnum" }, hm(m.payableMinutes)),
       h("td", { class: "zahl tnum" }, signedHm(m.toAccountMinutes)),
       h("td", { class: "zahl tnum" }, m.expectedCents != null ? euro(m.expectedCents) : "–"),
@@ -798,7 +860,9 @@ async function zeigeKalender(main, parameter) {
     const iso = `${ym}-${pad2(day)}`;
     const schichtenDesTages = nachTag.get(iso) || [];
     const laeuftEine = schichtenDesTages.some((s) => s.end == null);
+    const abwesend = zustand.dataset.abwesenheiten.find((a) => a.date === iso);
     const klassen = ["tagzelle"];
+    if (abwesend && schichtenDesTages.length === 0) klassen.push("abwesend");
     if (iso === heute) klassen.push("heute");
     if (iso === tag) klassen.push("ausgewaehlt");
     zellen.push(h("button", {
@@ -818,19 +882,27 @@ async function zeigeKalender(main, parameter) {
   const [dj, dm, dt_] = tag.split("-").map(Number);
   const dow = new Date(dj, dm - 1, dt_).getDay();
 
+  const abwesenheitenDesTages = zustand.dataset.abwesenheiten.filter((a) => a.date === tag);
   const detail = h("div", { class: "karte" },
     h("h2", {}, `${WOCHENTAGE_TAG[dow]}, ${pad2(dt_)}.${pad2(dm)}.${dj}`),
     gesamtMinuten > 0 ? h("p", { class: "unter" }, `Gearbeitet: ${hm(gesamtMinuten)} h`) : null,
-    schichtenDesTages.length === 0
+    schichtenDesTages.length === 0 && abwesenheitenDesTages.length === 0
       ? h("p", { class: "gedaempft" }, "Keine Schichten an diesem Tag.")
-      : h("div", { class: "liste" }, schichtenDesTages.map((s) => schichtZeile(s))),
-    h("div", { style: "margin-top:12px" },
+      : h("div", { class: "liste" },
+          abwesenheitenDesTages.map((a) => abwesenheitZeile(a)),
+          schichtenDesTages.map((s) => schichtZeile(s))),
+    h("div", { class: "knopf_reihe" },
       h("button", {
         class: "btn",
         type: "button",
         "aria-label": "Schicht nachtragen",
         onclick: () => openShiftDialog(null, tag),
-      }, "Schicht nachtragen")));
+      }, "Schicht nachtragen"),
+      h("button", {
+        class: "btn btn-weise",
+        type: "button",
+        onclick: () => abwesenheitDialog(tag, "VACATION"),
+      }, "Krank oder Urlaub")));
 
   leerUndFuell(main,
     seitenkopf("Kalender", umnavigator(monthName(ym),
@@ -958,7 +1030,9 @@ function openShiftDialog(schicht, defaultDateIso) {
         h("label", {}, "Pausen"),
         pausenListe,
         h("button", { class: "btn-weise btn-klein", type: "button", onclick: () => pauseZeile("", "") }, "+ Pause hinzufügen"),
-        h("span", { class: "hinweis" }, "Mit Uhrzeit, damit die Pause im Monatsbericht nachweisbar ist.")),
+        h("span", { class: "hinweis" }, "Mit Uhrzeit, damit die Pause im Monatsbericht nachweisbar ist." +
+          (istNeu && (zustand.dataset.einstellungen.autoBreakMinutes || 0) > 0
+            ? ` Ohne Pause werden automatisch ${zustand.dataset.einstellungen.autoBreakMinutes} min abgezogen.` : ""))),
       pauseOhneZeitAlt > 0
         ? feld("Pause ohne Uhrzeit (Minuten)", feldOhneZeit, "Von einem älteren Eintrag. Leeren, wenn du die Pause oben mit Uhrzeit einträgst.")
         : "",
@@ -1001,9 +1075,13 @@ function openShiftDialog(schicht, defaultDateIso) {
       fehlerBox.hidden = false;
       return;
     }
-    if (ohneZeit > 0) breaks.push({ minutes: ohneZeit });
+    if (ohneZeit > 0) {
+      // Die automatische Pause bleibt als solche erkennbar, solange sie nicht geändert wird.
+      const alteAuto = !istNeu && (schicht.breaks || []).some((b) => b.auto) && ohneZeit === pauseOhneZeitAlt;
+      breaks.push(alteAuto ? { minutes: ohneZeit, auto: true } : { minutes: ohneZeit });
+    }
 
-    const kandidatin = {
+    let kandidatin = {
       id: schicht ? schicht.id : uuid(),
       start,
       end: ende,
@@ -1012,6 +1090,8 @@ function openShiftDialog(schicht, defaultDateIso) {
       origin: schicht ? schicht.origin : "MANUAL",
       editedAt: schicht ? schicht.editedAt : null,
     };
+    // Neu nachgetragen und ohne Pause: automatische Pause laut Einstellung.
+    if (istNeu) kandidatin = mitAutoPause(kandidatin);
 
     // „Geändert” gilt eine Schicht, sobald Beginn, Ende oder Pausen sich ändern
     // (eine reine Notizänderung zählt nicht – siehe Design).
@@ -1061,7 +1141,8 @@ async function zeigeMonate(main, parameter) {
   const changed = daten.changed || {};
 
   // Zusammenfassung: gearbeitet, geteilter Balken, erwarteter Betrag, Differenz.
-  const gesamt = s.workedMinutes;
+  const gesamt = s.totalMinutes ?? s.workedMinutes;
+  const abwesenheiten = daten.absences || [];
   const gruenAnteil = gesamt > 0 ? (s.payableMinutes / gesamt) * 100 : 0;
   const grenzeSetzbar = s.capMinutes != null && gesamt > 0 && s.capMinutes < gesamt;
 
@@ -1079,12 +1160,19 @@ async function zeigeMonate(main, parameter) {
 
   const zusammenfassung = h("div", { class: "karte karte-gruen" },
     h("div", { class: "zeile" }, h("span", {}, "Gearbeitet"), h("b", { class: "tnum" }, `${hm(s.workedMinutes)} h`)),
+    s.absenceMinutes > 0
+      ? h("div", { class: "zeile" },
+          h("span", {}, [s.sickDays ? `${s.sickDays} ${s.sickDays === 1 ? "Tag" : "Tage"} krank` : null,
+            s.vacationDays ? `${s.vacationDays} ${s.vacationDays === 1 ? "Tag" : "Tage"} Urlaub` : null].filter(Boolean).join(", ")),
+          h("b", { class: "tnum" }, `${hm(s.absenceMinutes)} h`))
+      : null,
+    s.absenceMinutes > 0 ? h("div", { class: "zeile" }, h("span", {}, "Zusammen"), h("b", { class: "tnum" }, `${hm(gesamt)} h`)) : null,
     h("div", { class: "geteilt", role: "img", "aria-label": `${hm(s.payableMinutes)} h auszahlbar, ${hm(s.toAccountMinutes)} h aufs Konto` },
       h("div", { class: "gruen", style: `width:${gesamt > 0 ? gruenAnteil : 0}%` }),
       h("div", { class: "gelb", style: gesamt > 0 ? "" : "display:none" }),
       grenzeSetzbar ? h("div", { class: "grenze", style: `left:${(s.capMinutes / gesamt) * 100}%` }) : null),
     h("div", { class: "legende" },
-      h("span", {}, h("i", { style: "background:#1E6B3B" }), `${hm(s.payableMinutes)} h auszahlbar`),
+      h("span", {}, h("i", { style: "background:var(--green)" }), `${hm(s.payableMinutes)} h auszahlbar`),
       s.toAccountMinutes > 0 ? h("span", {}, h("i", { style: "background:#E9B949" }), `+${hm(s.toAccountMinutes)} h aufs Konto`) : null,
       s.capMinutes != null ? h("span", {}, `Grenze ${hm(s.capMinutes)} h`) : null),
     h("div", { class: "zeile" }, h("span", {}, "Zu erwarten"),
@@ -1600,6 +1688,7 @@ async function zeigeEinstellungen(main, parameter) {
       }
       try {
         await changeSichern("settings", "global", {
+          ...zustand.dataset.einstellungen,
           id: "global",
           employerName: feldArbeitgeber.value.trim() || "Arbeitgeber",
           reminderHours: stunden,
@@ -1612,7 +1701,7 @@ async function zeigeEinstellungen(main, parameter) {
     } },
       h("div", { class: "feld-reihe" },
         feld("Arbeitgebername", feldArbeitgeber, "Wird z. B. bei „Offen vom Arbeitgeber“ angezeigt."),
-        feld("Erinnerungsdauer (Stunden)", feldErinnerung, "Erinnerung, wenn eine Schicht länger läuft. Standard: 12.")),
+        feld("Erinnerungsdauer (Stunden)", feldErinnerung, "Erinnerung in der App, wenn eine Schicht länger läuft. Standard: 9.")),
       h("button", { class: "btn", type: "submit" }, "Speichern")));
 
   const designKarte = h("div", { class: "karte" },
@@ -1628,10 +1717,24 @@ async function zeigeEinstellungen(main, parameter) {
           });
         },
       }, text))),
+    h("h3", { class: "unter_titel" }, "Farbe"),
+    h("div", { class: "farben", role: "group", "aria-label": "Farbe" },
+      Object.entries(FARBEN).map(([wert, f]) => h("button", {
+        type: "button",
+        class: "farbe",
+        "aria-pressed": String(aktuelleFarbe() === wert),
+        onclick: (e) => {
+          setzeFarbe(wert);
+          e.currentTarget.parentElement.querySelectorAll("button").forEach((b) => {
+            b.setAttribute("aria-pressed", String(b === e.currentTarget));
+          });
+        },
+      }, h("span", { class: "farbe_punkt", style: `background:${f.werte ? f.werte[0] : "#1E6B3B"}` }), f.name))),
     h("p", { class: "unter" }, "Gilt für diesen Browser. In der App stellst du das Design unter Mehr → Design ein."));
 
   leerUndFuell(main,
     seitenkopf("Einstellungen"),
+    planKarte(),
     designKarte,
     passwordKarte,
     geraeteKarte,
@@ -1966,7 +2069,7 @@ async function zeigeHeute(main) {
             return;
           }
           const breaks = (laufend.breaks || []).map((b) => (b.start != null && b.end == null ? { ...b, end: jetztMs } : b));
-          const fehler = await schichtSpeichern({ ...laufend, end: jetztMs, breaks }, false);
+          const fehler = await schichtSpeichern(mitAutoPause({ ...laufend, end: jetztMs, breaks }), false);
           if (fehler) meldung(fehler);
           zeigeRoute();
         } }, "■ Ausstempeln")));
@@ -1979,12 +2082,17 @@ async function zeigeHeute(main) {
   const abschnitte = schichten.flatMap(abschnitteVon);
   const gearbeitet = schichten.reduce((sum, s) => sum + arbitMinuten(s, jetzt), 0);
   const ohneUhrzeit = schichten.reduce((sum, s) => sum + (s.breaks || []).reduce((x, b) => x + (b.minutes || 0), 0), 0);
+  const automatisch = schichten.length > 0 && schichten.every((s) => (s.breaks || []).every((b) => b.minutes == null || b.auto));
+  const abwesenheitenHeute = zustand.dataset.abwesenheiten.filter((a) => a.date === heute);
+  const einst = zustand.dataset.einstellungen;
+  const kommtAutomatisch = laufend && (laufend.breaks || []).length === 0 && (einst.autoBreakMinutes || 0) > 0;
 
   const liste = h("section", { class: "karte", "aria-label": "Heute" },
     h("div", { class: "karte_kopf" },
       h("h2", {}, "Heute"),
       abschnitte.length ? h("span", { class: "gedaempft tnum" }, `${hm(gearbeitet)} h gearbeitet`) : null),
-    abschnitte.length === 0
+    abwesenheitenHeute.length ? h("div", { class: "liste" }, abwesenheitenHeute.map((a) => abwesenheitZeile(a))) : null,
+    abschnitte.length === 0 && abwesenheitenHeute.length === 0
       ? h("p", { class: "gedaempft" }, "Noch nichts gestempelt. Jeder Abschnitt erscheint hier mit von und bis.")
       : h("div", { class: "abschnitte" }, abschnitte.map((a) => {
           const dauer = Math.max(0, ((a.bis ? a.bis.millis : jetzt) - a.von.millis)) / 60000;
@@ -1995,8 +2103,267 @@ async function zeigeHeute(main) {
               h("span", {}, a.pause ? "Pause" : "Arbeit")),
             h("span", { class: "dauer" }, `${hm(Math.floor(dauer))} h`));
         })),
-    ohneUhrzeit > 0 ? h("p", { class: "gedaempft" }, `Dazu ${ohneUhrzeit} min Pause ohne Uhrzeit`) : null,
+    ohneUhrzeit > 0 ? h("p", { class: "gedaempft" }, automatisch
+      ? `Dazu ${ohneUhrzeit} min Pause, automatisch abgezogen`
+      : `Dazu ${ohneUhrzeit} min Pause ohne Uhrzeit`) : null,
+    kommtAutomatisch ? h("p", { class: "gedaempft" },
+      `Ohne gestempelte Pause werden beim Ausstempeln ${einst.autoBreakMinutes} min abgezogen` +
+      ((einst.autoBreakAfterMinutes || 0) > 0 ? ` (ab ${hm(einst.autoBreakAfterMinutes)} h Schicht).` : ".")) : null,
     h("p", { class: "unter" }, "Antippen ändert von und bis oder löscht den Abschnitt."));
 
-  leerUndFuell(main, seitenkopf("Heute"), karte, liste);
+  const plan = !laufend ? vergesseneSchicht(jetzt) : null;
+  const vergessen = plan && localStorage.getItem("ze-vergessen-weg") !== heute ? vergessenKarte(plan) : null;
+  leerUndFuell(main, seitenkopf("Heute"), vergessen, karte, liste);
+}
+
+/* ==================== Arbeitsplan, automatische Pause, Krank/Urlaub ==================== */
+
+const WOCHENTAGE_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+
+/** "08:00" → [8, 0] oder null. */
+function hhmm(t) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || "").trim());
+  if (!m) return null;
+  const [hh, mm] = [Number(m[1]), Number(m[2])];
+  return hh <= 23 && mm <= 59 ? [hh, mm] : null;
+}
+
+/** Plan für ein ISO-Datum: { tag, start, end, von, bis } (Millis) oder null. */
+function planFuer(einst, iso) {
+  const [j, mo, t] = iso.split("-").map(Number);
+  const wochentag = ((new Date(j, mo - 1, t).getDay() + 6) % 7) + 1; // 1 = Montag
+  const wd = (einst.schedule || []).find((d) => d.day === wochentag && hhmm(d.start) && hhmm(d.end));
+  if (!wd) return null;
+  const von = epochVonFeldern(iso, wd.start);
+  let bis = epochVonFeldern(iso, wd.end);
+  if (bis <= von) bis += 24 * 60 * 60 * 1000;
+  return { ...wd, von, bis };
+}
+
+/** Länge der automatischen Pause für eine Schicht mit bruttoMin Minuten (wie Calculator.autoBreakFor). */
+function autoPause(einst, bruttoMin) {
+  const b = einst.autoBreakMinutes || 0;
+  if (b <= 0) return 0;
+  return bruttoMin >= Math.max(einst.autoBreakAfterMinutes || 0, b + 1) ? b : 0;
+}
+
+/** Hängt die automatische Pause an eine beendete Schicht ohne gestempelte Pause. */
+function mitAutoPause(s) {
+  if (s.end == null || (s.breaks || []).length > 0) return s;
+  const min = autoPause(zustand.dataset.einstellungen, Math.floor((s.end - s.start) / 60000));
+  return min > 0 ? { ...s, breaks: [{ minutes: min, auto: true }] } : s;
+}
+
+function planMinuten(einst, iso) {
+  const p = planFuer(einst, iso);
+  if (!p) return 0;
+  const brutto = Math.floor((p.bis - p.von) / 60000);
+  return brutto - autoPause(einst, brutto);
+}
+
+/** Plan von heute, wenn er seit 15 Minuten läuft und weder Schicht noch Krank/Urlaub erfasst ist. */
+function vergesseneSchicht(jetzt) {
+  const heute = heuteIso();
+  const plan = planFuer(zustand.dataset.einstellungen, heute);
+  if (!plan || jetzt < plan.von + 15 * 60000) return null;
+  const hatSchicht = zustand.dataset.schichten.some((s) =>
+    isoVonMillis(s.start) === heute || ((s.end ?? jetzt) > plan.von && s.start < jetzt));
+  if (hatSchicht) return null;
+  if (zustand.dataset.abwesenheiten.some((a) => a.date === heute)) return null;
+  return plan;
+}
+
+function vergessenKarte(plan) {
+  return h("section", { class: "karte karte-gelb vergessen", "aria-label": "Einstempeln vergessen" },
+    h("h2", {}, "Einstempeln vergessen?"),
+    h("p", {}, `Laut Plan arbeitest du heute ${plan.start}–${plan.end}, aber es ist noch nichts erfasst.`),
+    h("div", { class: "knopf_reihe" },
+      h("button", { type: "button", class: "btn", onclick: async () => {
+        const jetzt = Date.now();
+        if (laufendeSchicht()) { meldung("Es läuft schon eine Schicht."); return; }
+        const s = mitAutoPause({
+          id: uuid(), start: plan.von, end: jetzt >= plan.bis ? plan.bis : null, breaks: [],
+          note: "Standardzeit laut Arbeitsplan", origin: "MANUAL", editedAt: null,
+        });
+        const fehler = await schichtSpeichern(s);
+        meldung(fehler || "Standardzeit eingetragen.");
+        zeigeRoute();
+      } }, `Standardzeit ${plan.start}–${plan.end} eintragen`),
+      h("button", { type: "button", class: "btn btn-weise", onclick: () => abwesenheitDialog(heuteIso(), "SICK") }, "Krank"),
+      h("button", { type: "button", class: "btn btn-weise", onclick: () => abwesenheitDialog(heuteIso(), "VACATION") }, "Urlaub"),
+      h("button", { type: "button", class: "btn-weise btn-klein", onclick: () => {
+        localStorage.setItem("ze-vergessen-weg", heuteIso());
+        zeigeRoute();
+      } }, "Heute nicht gearbeitet")));
+}
+
+const ABWESENHEIT_NAME = { SICK: "Krank", VACATION: "Urlaub" };
+
+function abwesenheitZeile(a) {
+  return h("div", { class: "liste_zeile" },
+    h("div", {},
+      h("div", { class: "zeile_haupt" }, `${ABWESENHEIT_NAME[a.kind] || a.kind} · ${hm(a.minutes)} h`,
+        h("span", { class: "chip gelb" }, "bezahlt")),
+      a.note ? h("div", { class: "zeile_neben" }, a.note) : null),
+    h("div", { class: "aktionen" },
+      h("button", {
+        class: "btn-gefahr btn-klein", type: "button",
+        "aria-label": `${ABWESENHEIT_NAME[a.kind]} am ${a.date} löschen`,
+        onclick: async () => {
+          if (!confirm(`${ABWESENHEIT_NAME[a.kind]} am ${a.date.split("-").reverse().join(".")} löschen?`)) return;
+          try {
+            await changeSichern("absence", a.id, null, true);
+            zeigeRoute();
+          } catch (e) { alert(e.message); }
+        },
+      }, "Löschen")));
+}
+
+/**
+ * Krank oder Urlaub für einen Tag oder Zeitraum. Ein einzelner Tag gilt immer,
+ * bei mehreren Tagen nur Arbeitstage laut Plan (ohne Plan: Montag bis Samstag).
+ * Stunden leer = laut Arbeitsplan. Wie AppController.addAbsences in der App.
+ */
+function abwesenheitDialog(startIso, startArt) {
+  const fehlerBox = h("div", { class: "fehler_box", role: "alert", hidden: true });
+  const einst = zustand.dataset.einstellungen;
+  const hatPlan = (einst.schedule || []).length > 0;
+  const art = h("select", {},
+    h("option", { value: "SICK", selected: startArt === "SICK" }, "Krank"),
+    h("option", { value: "VACATION", selected: startArt !== "SICK" }, "Urlaub"));
+  const feldVon = h("input", { type: "date", required: true, value: startIso });
+  const feldBis = h("input", { type: "date", required: true, value: startIso });
+  feldVon.addEventListener("change", () => { if (feldBis.value < feldVon.value) feldBis.value = feldVon.value; });
+  const feldStunden = h("input", { type: "text", inputmode: "decimal", placeholder: hatPlan ? "leer = laut Arbeitsplan" : "z. B. 6 oder 6:30" });
+  const feldNotiz = h("input", { type: "text", placeholder: "optional" });
+
+  const dialog = h("dialog", { "aria-label": "Krank oder Urlaub" },
+    h("h2", {}, "Krank oder Urlaub"),
+    fehlerBox,
+    h("form", {},
+      h("div", { class: "feld-reihe" }, feld("Art", art), feld("Von", feldVon), feld("Bis", feldBis)),
+      h("div", { class: "feld-reihe" },
+        feld("Stunden pro Tag", feldStunden, "Zählt wie gearbeitete Zeit, weil Krankheit und Urlaub bezahlt werden."),
+        feld("Notiz", feldNotiz)),
+      h("div", { class: "dialog_knoepfe" },
+        h("button", { class: "btn-weise", type: "button", onclick: () => dialog.close() }, "Abbrechen"),
+        h("button", { class: "btn", type: "submit" }, "Eintragen"))));
+
+  const zeigeFehler_ = (t) => { leerUndFuell(fehlerBox, t); fehlerBox.hidden = false; };
+  dialog.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const von = feldVon.value;
+    const bis = feldBis.value || von;
+    if (!von) return zeigeFehler_("Bitte ein Datum angeben.");
+    if (bis < von) return zeigeFehler_("Das Ende liegt vor dem Beginn.");
+    let proTag = null;
+    if (feldStunden.value.trim()) {
+      proTag = parseStunden(feldStunden.value);
+      if (proTag == null || proTag < 0) return zeigeFehler_("Bitte Stunden pro Tag im Format 6 oder 6:30 eingeben.");
+    }
+    const tage = [];
+    for (let d = new Date(von + "T12:00"); isoVonMillis(d.getTime()) <= bis; d.setDate(d.getDate() + 1)) {
+      tage.push(isoVonMillis(d.getTime()));
+      if (tage.length > 367) return zeigeFehler_("Höchstens ein Jahr auf einmal.");
+    }
+    const gewaehlt = tage.length === 1 ? tage : tage.filter((iso) => hatPlan
+      ? planFuer(einst, iso) != null
+      : new Date(iso + "T12:00").getDay() !== 0);
+    if (gewaehlt.length === 0) return zeigeFehler_("In diesem Zeitraum ist laut Arbeitsplan kein Arbeitstag.");
+    try {
+      for (const iso of gewaehlt) {
+        const minuten = proTag ?? (planMinuten(einst, iso) || null);
+        if (minuten == null) return zeigeFehler_(`Für den ${iso.split("-").reverse().join(".")} gibt es keinen Arbeitsplan. Bitte Stunden pro Tag angeben.`);
+        for (const alt of zustand.dataset.abwesenheiten.filter((a) => a.date === iso)) {
+          await changeSichern("absence", alt.id, null, true);
+        }
+        const id = uuid();
+        await changeSichern("absence", id, { id, date: iso, kind: art.value, minutes: minuten, note: feldNotiz.value.trim() });
+      }
+      dialog.close();
+      meldung(art.value === "SICK" ? "Krank eingetragen." : "Urlaub eingetragen.");
+      zeigeRoute();
+    } catch (e) {
+      zeigeFehler_(e.message);
+    }
+  });
+
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  dialog.addEventListener("close", () => dialog.remove());
+}
+
+/** Einstellungen: normale Arbeitszeiten je Wochentag und automatische Pause. */
+function planKarte() {
+  const einst = zustand.dataset.einstellungen;
+  const fehlerBox = h("div", { class: "fehler_box", role: "alert", hidden: true });
+  const zeilen = WOCHENTAGE_LANG.map((name, i) => {
+    const tag = i + 1;
+    const wd = (einst.schedule || []).find((d) => d.day === tag);
+    const aktiv = h("input", { type: "checkbox", checked: !!wd, "aria-label": `${name} arbeiten` });
+    const von = h("input", { type: "time", value: wd ? wd.start : "", "aria-label": `${name} von` });
+    const bis = h("input", { type: "time", value: wd ? wd.end : "", "aria-label": `${name} bis` });
+    const zeiten = h("span", { class: "plan_zeiten" }, von, h("span", { class: "pause_strich" }, "bis"), bis);
+    const sichtbar = () => { zeiten.hidden = !aktiv.checked; };
+    aktiv.addEventListener("change", () => {
+      if (aktiv.checked && !von.value) {
+        const vorlage = zeilenDaten.slice(0, i).reverse().find((z) => z.aktiv.checked && z.von.value);
+        von.value = vorlage ? vorlage.von.value : "08:00";
+        bis.value = vorlage ? vorlage.bis.value : "16:30";
+      }
+      sichtbar();
+    });
+    sichtbar();
+    const z = { tag, aktiv, von, bis };
+    z.el = h("div", { class: "plan_zeile" }, h("label", { class: "plan_tag" }, aktiv, name), zeiten);
+    return z;
+  });
+  const zeilenDaten = zeilen;
+  const feldPause = h("input", { type: "number", min: "0", max: "240", step: "5", placeholder: "leer = aus",
+    value: einst.autoBreakMinutes ? String(einst.autoBreakMinutes) : "" });
+  const feldAb = h("input", { type: "text", inputmode: "decimal", placeholder: "leer = immer",
+    value: einst.autoBreakAfterMinutes ? hm(einst.autoBreakAfterMinutes) : "" });
+  const feldNachfragen = h("input", { type: "checkbox", checked: einst.missedShiftReminder !== false });
+
+  return h("div", { class: "karte" },
+    h("h2", {}, "Arbeitszeiten & Pause"),
+    h("p", { class: "unter" }, "Wann du normalerweise arbeitest. Ist dann nach 15 Minuten nichts gestempelt, fragen App und Webinterface nach."),
+    fehlerBox,
+    h("form", { onsubmit: async (event) => {
+      event.preventDefault();
+      fehlerBox.hidden = true;
+      const fehler = (t) => { leerUndFuell(fehlerBox, t); fehlerBox.hidden = false; };
+      const schedule = [];
+      for (const z of zeilen) {
+        if (!z.aktiv.checked) continue;
+        if (!hhmm(z.von.value) || !hhmm(z.bis.value)) return fehler(`${WOCHENTAGE_LANG[z.tag - 1]}: bitte Beginn und Ende angeben.`);
+        if (z.von.value === z.bis.value) return fehler(`${WOCHENTAGE_LANG[z.tag - 1]}: Beginn und Ende sind gleich.`);
+        schedule.push({ day: z.tag, start: z.von.value, end: z.bis.value });
+      }
+      const pause = feldPause.value.trim() ? Number(feldPause.value) : 0;
+      if (!Number.isInteger(pause) || pause < 0 || pause > 240) return fehler("Die automatische Pause muss zwischen 0 und 240 Minuten liegen.");
+      const ab = feldAb.value.trim() ? parseStunden(feldAb.value) : 0;
+      if (ab == null || ab < 0 || ab > 24 * 60) return fehler("„Ab Schichtlänge“ bitte in Stunden angeben, z. B. 6.");
+      try {
+        await changeSichern("settings", "global", {
+          ...zustand.dataset.einstellungen,
+          id: "global",
+          schedule,
+          autoBreakMinutes: pause,
+          autoBreakAfterMinutes: ab,
+          missedShiftReminder: feldNachfragen.checked,
+        });
+        meldung("Arbeitsplan gespeichert.");
+        zeigeRoute();
+      } catch (e) {
+        fehler(e.message);
+      }
+    } },
+      h("div", { class: "plan" }, zeilen.map((z) => z.el)),
+      h("p", { class: "unter" }, "Sonntags ist in Deutschland Arbeit nur in Ausnahmen erlaubt, z. B. in Gastronomie oder Pflege."),
+      h("div", { class: "feld-reihe" },
+        feld("Automatische Pause (Minuten)", feldPause, "Wird abgezogen, wenn keine Pause gestempelt ist."),
+        feld("Erst ab Schichtlänge (Stunden)", feldAb, "Gesetzlich: ab 6 h mindestens 30 min, ab 9 h 45 min.")),
+      h("div", {}, h("label", { class: "plan_tag" }, feldNachfragen, "Nachfragen, wenn laut Plan nichts gestempelt ist")),
+      h("div", { class: "knopf_reihe" }, h("button", { class: "btn", type: "submit" }, "Speichern"))));
 }
