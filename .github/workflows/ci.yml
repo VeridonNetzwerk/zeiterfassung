@@ -27,6 +27,36 @@ jobs:
       - name: Check web syntax (node --check)
         run: node --check web/app.js
 
+  docker:
+    name: Docker image (build and start)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t zeiterfassung:test .
+
+      # Same situation as a fresh install: Docker creates ./data as root.
+      - name: Start with a root-owned data folder
+        run: |
+          sudo mkdir -p "$RUNNER_TEMP/data" && sudo chown root:root "$RUNNER_TEMP/data"
+          docker run -d --name ze -p 15648:15648 -v "$RUNNER_TEMP/data:/data" zeiterfassung:test
+
+      - name: Wait for the server
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:15648/api/v1/health; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:15648/api/v1/health
+          docker exec ze sh -c 'ps -o user= -p 1 || cat /proc/1/status | grep -E "^(Uid|Gid)"'
+          sudo ls -ln "$RUNNER_TEMP/data"
+          test "$(sudo stat -c %u:%g "$RUNNER_TEMP/data/zeiterfassung.db")" = "1000:1000"
+
+      - name: Server log
+        if: always()
+        run: docker logs ze
+
   android:
     name: Android app (debug build)
     runs-on: ubuntu-latest

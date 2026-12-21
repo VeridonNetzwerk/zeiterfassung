@@ -81,6 +81,7 @@ All settings come from environment variables; nothing is hard-coded. Set them in
 | Variable            | Default         | Meaning                                       |
 |---------------------|-----------------|-----------------------------------------------|
 | `ZE_PORT`           | `15648`         | HTTP port of the server                       |
+| `PUID` / `PGID`     | `1000`          | User and group the server runs as (Docker)    |
 | `ZE_TIMEZONE`       | `Europe/Berlin` | Time zone for day and month boundaries        |
 | `ZE_BACKUP_KEEP`    | `30`            | Number of daily backups to keep               |
 | `ZE_BACKUP_HOUR`    | `3`             | Hour of the daily backup (0–23)               |

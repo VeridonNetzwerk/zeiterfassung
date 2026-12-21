@@ -3,7 +3,8 @@
 #   Stage 1 (build):  compiles shared + server and bundles the web app.
 #                     The Android app is skipped with SKIP_ANDROID=1
 #                     (it needs the Android SDK, which is not available here).
-#   Stage 2 (runtime): slim JRE, non-root user, data in /data.
+#   Stage 2 (runtime): slim JRE, data in /data. The start script fixes the
+#                      data folder's owner and then drops root (PUID/PGID).
 # ---------------------------------------------------------------------------
 FROM eclipse-temurin:21-jdk AS build
 WORKDIR /build
@@ -30,17 +31,16 @@ FROM eclipse-temurin:21-jre
 # curl is only needed for the health check.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --create-home --home-dir /data ze
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY --from=build /dist /opt/dist
 # The Android app is in apk/ if the release build put it there.
 # The server then offers it to phones as a download (/download/zeiterfassung.apk).
 COPY apk/ /opt/apk/
-RUN mkdir -p /data && chown -R ze:ze /opt/dist /data
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh && mkdir -p /data
 
-USER ze
 ENV ZE_DATA_DIR=/data \
     ZE_PORT=15648
 EXPOSE 15648
@@ -50,5 +50,5 @@ VOLUME /data
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -fsS "http://127.0.0.1:${ZE_PORT}/api/v1/health" || exit 1
 
-# java expands "/opt/dist/lib/*" to the classpath of all jars itself.
-ENTRYPOINT ["java", "-cp", "/opt/dist/lib/*", "de.zeiterfassung.server.MainKt"]
+# The start script runs: java -cp "/opt/dist/lib/*" de.zeiterfassung.server.MainKt
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

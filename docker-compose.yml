@@ -19,6 +19,9 @@ services:
     environment:
       ZE_PORT: "15648"
       ZE_TIMEZONE: "Europe/Berlin"
+      # Owner of the data folder on the host. The server runs as this user.
+      PUID: "1000"
+      PGID: "1000"
       ZE_BACKUP_KEEP: "30"     # number of daily backups to keep
       ZE_BACKUP_HOUR: "3"      # hour of the daily backup (0–23)
       # Optional bootstrap user for the very first setup. Otherwise, whoever
