@@ -38,7 +38,7 @@ data class Config(
 
         private fun create(env: Map<String, String>): Config = Config(
             dataDir = File(env["ZE_DATA_DIR"] ?: "./data"),
-            port = env["ZE_PORT"]?.toIntOrNull() ?: 8080,
+            port = env["ZE_PORT"]?.toIntOrNull() ?: 15648,
             zone = ZoneId.of(env["ZE_TIMEZONE"] ?: env["TZ"] ?: "Europe/Berlin"),
             backupKeep = env["ZE_BACKUP_KEEP"]?.toIntOrNull()?.coerceAtLeast(1) ?: 30,
             backupHour = env["ZE_BACKUP_HOUR"]?.toIntOrNull()?.coerceIn(0, 23) ?: 3,

@@ -41,13 +41,14 @@ COPY apk/ /opt/apk/
 RUN mkdir -p /data && chown -R ze:ze /opt/dist /data
 
 USER ze
-ENV ZE_DATA_DIR=/data
-EXPOSE 8080
+ENV ZE_DATA_DIR=/data \
+    ZE_PORT=15648
+EXPOSE 15648
 VOLUME /data
 
 # Lightweight public endpoint, only for the health check; reveals nothing.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8080/api/v1/health || exit 1
+    CMD curl -fsS "http://127.0.0.1:${ZE_PORT}/api/v1/health" || exit 1
 
 # java expands "/opt/dist/lib/*" to the classpath of all jars itself.
 ENTRYPOINT ["java", "-cp", "/opt/dist/lib/*", "de.zeiterfassung.server.MainKt"]

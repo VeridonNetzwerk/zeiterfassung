@@ -14,10 +14,10 @@ services:
     # build: .
     restart: unless-stopped
     ports:
-      # Change the host port on the left if 8080 is already taken.
-      - "8080:8080"
+      # Change the host port on the left if 15648 is already taken.
+      - "15648:15648"
     environment:
-      ZE_PORT: "8080"
+      ZE_PORT: "15648"
       ZE_TIMEZONE: "Europe/Berlin"
       ZE_BACKUP_KEEP: "30"     # number of daily backups to keep
       ZE_BACKUP_HOUR: "3"      # hour of the daily backup (0–23)
@@ -28,3 +28,31 @@ services:
       # ZE_ADMIN_PASSWORD: "replace-with-something-secure"
     volumes:
       - ./data:/data
+    x-casaos:
+      ports:
+        - container: "15648"
+          description:
+            en_us: Web interface and API
+      volumes:
+        - container: /data
+          description:
+            en_us: Database and daily backups
+
+# App metadata for CasaOS / ZimaOS (ignored by plain Docker Compose).
+x-casaos:
+  architectures:
+    - amd64
+  main: zeiterfassung
+  category: Utilities
+  author: VeridonNetzwerk
+  developer: VeridonNetzwerk
+  icon: https://raw.githubusercontent.com/VeridonNetzwerk/zeiterfassung/main/web/logo.svg
+  tagline:
+    en_us: Self-hosted time tracking with an Android app
+  description:
+    en_us: Track working hours, breaks, overtime and payouts. Syncs with the Android app.
+  title:
+    custom: Zeiterfassung
+  port_map: "15648"
+  scheme: http
+  index: /

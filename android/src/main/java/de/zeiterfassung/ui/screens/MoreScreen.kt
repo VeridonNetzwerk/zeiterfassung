@@ -497,7 +497,7 @@ private fun ServerSeite(vm: AppViewModel, state: UiState) {
             OutlinedTextField(
                 adresse, { adresse = it },
                 label = { Text("Server-Adresse") },
-                placeholder = { Text("http://100.x.y.z:8080") },
+                placeholder = { Text("http://100.x.y.z:15648") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )

@@ -49,7 +49,7 @@ The app and the web interface are in German.
    GitHub name into `docker-compose.yml` (or uncomment `build: .` and build the
    image on the server).
 2. Import it: ZimaOS → Compose → new project → paste `docker-compose.yml`.
-3. Start it. The server is then reachable at `http://<server-ip>:8080`.
+3. Start it. The server is then reachable at `http://<server-ip>:15648`.
 
 On the first visit, the web interface asks you to **set up** a username and a
 password. There is exactly **one** user.
@@ -62,7 +62,7 @@ password. There is exactly **one** user.
    debug APK, which is fine for personal use.
 2. Install it on the phone (allow installing from unknown sources).
 3. In the app, open **"Mehr" → "Server & Anmeldung"**, enter the server address
-   (for example `http://192.168.1.50:8080` or the Tailscale address) and sign in.
+   (for example `http://192.168.1.50:15648` or the Tailscale address) and sign in.
    The device token is stored encrypted in the Android Keystore.
 4. Under "Mehr", add a wage rule (hourly wage or monthly salary) and the monthly cap.
 
@@ -80,7 +80,7 @@ All settings come from environment variables; nothing is hard-coded. Set them in
 
 | Variable            | Default         | Meaning                                       |
 |---------------------|-----------------|-----------------------------------------------|
-| `ZE_PORT`           | `8080`          | HTTP port of the server                       |
+| `ZE_PORT`           | `15648`         | HTTP port of the server                       |
 | `ZE_TIMEZONE`       | `Europe/Berlin` | Time zone for day and month boundaries        |
 | `ZE_BACKUP_KEEP`    | `30`            | Number of daily backups to keep               |
 | `ZE_BACKUP_HOUR`    | `3`             | Hour of the daily backup (0–23)               |
