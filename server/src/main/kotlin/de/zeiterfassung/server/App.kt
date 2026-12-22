@@ -1,5 +1,6 @@
 package de.zeiterfassung.server
 
+import de.zeiterfassung.shared.tr
 import de.zeiterfassung.shared.AppSettings
 import de.zeiterfassung.shared.Calculator
 import de.zeiterfassung.shared.Dataset
@@ -7,6 +8,7 @@ import de.zeiterfassung.shared.MonthPayment
 import de.zeiterfassung.shared.MonthSummary
 import de.zeiterfassung.shared.OvertimeAdjustment
 import de.zeiterfassung.shared.RecordTypes
+import de.zeiterfassung.shared.Region
 import de.zeiterfassung.shared.Shift
 import de.zeiterfassung.shared.SyncRecord
 import de.zeiterfassung.shared.WageRule
@@ -18,6 +20,8 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
 import java.time.YearMonth
+import java.time.ZoneId
+import java.util.Locale
 
 class ApiError(val status: HttpStatusCode, override val message: String) : RuntimeException(message)
 
@@ -36,9 +40,23 @@ data class MonthResponse(
 class App(val config: Config, val clock: () -> Long = System::currentTimeMillis) {
     private val log = LoggerFactory.getLogger("App")
     val db = Db(config.dbFile)
-    val calc = Calculator(config.zone)
+
+    @Volatile private var cached: Pair<Long, Dataset>? = null
+
+    /** The stored records, read again only when something has changed. */
+    private fun stored(): Dataset {
+        val rev = db.currentRev()
+        cached?.let { if (it.first == rev) return it.second }
+        return Dataset.fromRecords(db.recordsSince(0)).also { cached = rev to it }
+    }
+
+    /** Time zone from the settings, otherwise the one of the server. */
+    val zone: ZoneId
+        get() = stored().settings.timeZone.takeIf { it.isNotBlank() }
+            ?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: config.zone
+    val calc: Calculator get() = Calculator(zone)
+    val export: Export get() = Export(zone)
     val backups = Backups(db, config)
-    val export = Export(config.zone)
     val limiter = LoginLimiter()
 
     /** Legt den Benutzer aus ZE_ADMIN_USER/ZE_ADMIN_PASSWORD an, falls noch keiner existiert. */
@@ -51,7 +69,44 @@ class App(val config: Config, val clock: () -> Long = System::currentTimeMillis)
         log.info("Benutzer '{}' aus Umgebungsvariablen angelegt.", u)
     }
 
-    fun dataset(): Dataset = Dataset.fromRecords(db.recordsSince(0))
+    /**
+     * Switches language and formats to the settings. As long as no language is chosen,
+     * the one of the caller applies ([locale] from Accept-Language).
+     */
+    fun localize(locale: Locale) { Region.apply(stored(), locale) }
+
+    /** All data for calculations: with country and currency filled in and paid holidays added. */
+    fun dataset(): Dataset {
+        val ds = stored()
+        return ds.copy(settings = Region.resolve(ds, Locale.ENGLISH)).withPaidHolidays(calc, clock())
+    }
+
+    /**
+     * Brings the records back to the state of [file]. Nothing is overwritten: the restored state
+     * is stored as new changes, so it stays in the history and reaches all devices with the
+     * next sync. A backup of the current state is made first. Returns the number of changes.
+     */
+    @Synchronized
+    fun restore(file: java.io.File): Int {
+        val wanted = runCatching { Db.readRecords(file) }
+            .getOrElse { badRequest(tr("This file is not a valid backup.")) }
+        wanted.chunked(5000).forEach { validateIncoming(it) }
+        backups.create()
+        val current = db.recordsSince(0).associateBy { it.type to it.id }
+        val now = clock()
+        fun stamp(old: SyncRecord?) = maxOf(now, (old?.updatedAt ?: 0) + 1)
+        val changed = wanted.mapNotNull { w ->
+            val c = current[w.type to w.id]
+            if (c != null && c.deleted == w.deleted && c.data == w.data) null
+            else if (c == null && w.deleted) null
+            else w.copy(updatedAt = stamp(c))
+        }
+        val keys = wanted.mapTo(HashSet()) { it.type to it.id }
+        val removed = current.values.filter { !it.deleted && (it.type to it.id) !in keys }
+            .map { it.copy(data = null, deleted = true, updatedAt = stamp(it)) }
+        db.applyChanges(changed + removed, "Backup", now)
+        return changed.size + removed.size
+    }
 
     /** Monatsdetail in Contract-Form: Summary, Schichten und Historien-Zählung je Schicht. */
     fun monthDetail(ym: YearMonth): MonthResponse {
@@ -73,21 +128,21 @@ class App(val config: Config, val clock: () -> Long = System::currentTimeMillis)
         RecordTypes.PAYMENT -> MonthPayment.serializer()
         RecordTypes.SETTINGS -> AppSettings.serializer()
         RecordTypes.ABSENCE -> de.zeiterfassung.shared.Absence.serializer()
-        else -> badRequest("Unbekannter Typ: $type")
+        else -> badRequest(tr("Unknown type: {0}", type))
     }
 
     /** Prüft eingehende Datensätze auf Form und Größe, bevor sie gespeichert werden. */
     fun validateIncoming(changes: List<SyncRecord>) {
-        if (changes.size > 5000) badRequest("Zu viele Änderungen auf einmal.")
+        if (changes.size > 5000) badRequest(tr("Too many changes at once."))
         for (c in changes) {
-            if (c.type !in RecordTypes.ALL) badRequest("Unbekannter Typ: ${c.type}")
-            if (!idPattern.matches(c.id)) badRequest("Ungültige ID.")
-            if (c.updatedAt <= 0) badRequest("Ungültiger Zeitstempel.")
+            if (c.type !in RecordTypes.ALL) badRequest(tr("Unknown type: {0}", c.type))
+            if (!idPattern.matches(c.id)) badRequest(tr("Invalid ID."))
+            if (c.updatedAt <= 0) badRequest(tr("Invalid timestamp."))
             if (!c.deleted) {
-                val data = c.data ?: badRequest("Daten fehlen.")
-                if (data.toString().length > 20_000) badRequest("Datensatz zu groß.")
+                val data = c.data ?: badRequest(tr("Missing data."))
+                if (data.toString().length > 20_000) badRequest(tr("Record too large."))
                 val decoded = runCatching { ZJson.decodeFromJsonElement(serializerFor(c.type), data) }
-                    .getOrElse { badRequest("Ungültige Daten für ${c.type}.") }
+                    .getOrElse { badRequest(tr("Invalid data for {0}.", c.type)) }
                 val innerId = when (decoded) {
                     is Shift -> decoded.id
                     is WageRule -> decoded.id
@@ -97,7 +152,7 @@ class App(val config: Config, val clock: () -> Long = System::currentTimeMillis)
                     is de.zeiterfassung.shared.Absence -> decoded.id
                     else -> null
                 }
-                if (innerId != c.id) badRequest("ID passt nicht zum Inhalt.")
+                if (innerId != c.id) badRequest(tr("ID does not match the content."))
             }
         }
     }
@@ -111,6 +166,6 @@ const val MAX_BODY_BYTES = 4L * 1024 * 1024
 fun ApplicationCall.ensureBodyLimit() {
     val len = request.headers[HttpHeaders.ContentLength]?.toLongOrNull()
     if (len != null && len > MAX_BODY_BYTES) {
-        throw ApiError(HttpStatusCode.PayloadTooLarge, "Anfrage ist zu groß.")
+        throw ApiError(HttpStatusCode.PayloadTooLarge, tr("Request is too large."))
     }
 }

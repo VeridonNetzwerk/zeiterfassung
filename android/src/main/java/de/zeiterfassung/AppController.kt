@@ -1,12 +1,17 @@
 package de.zeiterfassung
 
+import de.zeiterfassung.shared.tr
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import de.zeiterfassung.data.LocalStore
 import de.zeiterfassung.db.AppDb
 import de.zeiterfassung.security.TokenStore
+import de.zeiterfassung.shared.Countries
+import de.zeiterfassung.shared.Dataset
 import de.zeiterfassung.shared.Format
+import de.zeiterfassung.shared.I18n
+import de.zeiterfassung.shared.Region
 import de.zeiterfassung.service.ShiftService
 import de.zeiterfassung.shared.Shift
 import de.zeiterfassung.sync.SyncManager
@@ -48,7 +53,7 @@ class AppController(private val context: Context) {
 
     /** Verwirft die laufende Schicht (z. B. aus Versehen eingestempelt). */
     suspend fun discardRunning(): String? {
-        val running = store.runningShift() ?: return "Es läuft keine Schicht."
+        val running = store.runningShift() ?: return tr("No shift is running.")
         store.deleteShift(running.id)
         stopService()
         afterChange()
@@ -153,6 +158,35 @@ class AppController(private val context: Context) {
         return error
     }
 
+    /**
+     * The data as it is shown: missing country and currency filled in, paid holidays added.
+     * Also switches language and formats. Never save this version, only the stored one.
+     */
+    fun present(ds: Dataset): Dataset {
+        val s = Region.apply(ds, java.util.Locale.getDefault())
+        val calc = de.zeiterfassung.shared.Calculator(java.time.ZoneId.systemDefault())
+        return ds.copy(settings = s.copy(language = ds.settings.language)).withPaidHolidays(calc, System.currentTimeMillis())
+    }
+
+    /** Identifies the active language and formats. */
+    fun formats(): String = I18n.language + "/" + Format.locale + "/" + Format.currency
+
+    suspend fun saveRegion(language: String, country: String, region: String, currency: String, holidaysPaid: Boolean): String? {
+        val current = store.datasetOnce().settings
+        val error = store.saveSettings(
+            current.copy(
+                language = language, country = country, region = region, currency = currency,
+                timeZone = java.time.ZoneId.systemDefault().id,
+                // Closed months stay as they are.
+                holidaysPaidFrom = if (!holidaysPaid) "" else current.holidaysPaidFrom.ifBlank {
+                    java.time.LocalDate.now().withDayOfMonth(1).toString()
+                },
+            )
+        )
+        if (error == null) afterChange()
+        return error
+    }
+
     suspend fun saveSchedule(
         schedule: List<de.zeiterfassung.shared.WorkDay>,
         autoBreakMinutes: Int,
@@ -180,7 +214,7 @@ class AppController(private val context: Context) {
     /**
      * Trägt Krank oder Urlaub von [fromIso] bis [toIso] ein. Ein einzelner Tag gilt
      * immer; bei mehreren Tagen nur die Tage, an denen laut Plan gearbeitet wird
-     * (ohne Plan: Montag bis Samstag). [minutesPerDay] null = Stunden laut Plan.
+     * (ohne Plan: alle Tage außer den in dem Land üblichen freien Tagen). [minutesPerDay] null = Stunden laut Plan.
      * Ein vorhandener Eintrag am selben Tag wird ersetzt. Gibt Fehler oder null zurück.
      */
     suspend fun addAbsences(
@@ -188,21 +222,27 @@ class AppController(private val context: Context) {
         kind: de.zeiterfassung.shared.AbsenceKind,
         minutesPerDay: Long?, note: String,
     ): String? {
-        val from = runCatching { java.time.LocalDate.parse(fromIso.trim()) }.getOrNull() ?: return "Bitte ein gültiges Datum angeben."
+        val from = runCatching { java.time.LocalDate.parse(fromIso.trim()) }.getOrNull() ?: return tr("Please enter a valid date.")
         val to = runCatching { java.time.LocalDate.parse(toIso.trim()) }.getOrNull() ?: from
-        if (to.isBefore(from)) return "Das Ende liegt vor dem Beginn."
-        if (java.time.temporal.ChronoUnit.DAYS.between(from, to) > 366) return "Höchstens ein Jahr auf einmal."
+        if (to.isBefore(from)) return tr("The end is before the start.")
+        if (java.time.temporal.ChronoUnit.DAYS.between(from, to) > 366) return tr("At most one year at a time.")
         val ds = store.datasetOnce()
         val calc = de.zeiterfassung.shared.Calculator(java.time.ZoneId.systemDefault())
         val days = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.toList()
+        val region = Region.resolve(ds, java.util.Locale.getDefault())
+        val weekend = Countries[region.country]?.weekend ?: listOf(6, 7)
+        // A paid holiday during a vacation counts as a holiday, not as a vacation day.
+        val holidays = if (kind == de.zeiterfassung.shared.AbsenceKind.VACATION && ds.settings.holidaysPaidFrom.isNotBlank())
+            Countries.holidays(region.country, region.region) else emptyMap()
         val chosen = if (days.size == 1) days else days.filter { d ->
-            if (ds.settings.schedule.isEmpty()) d.dayOfWeek != java.time.DayOfWeek.SUNDAY
+            if (d in holidays) false
+            else if (ds.settings.schedule.isEmpty()) d.dayOfWeek.value !in weekend
             else calc.scheduleFor(ds.settings, d) != null
         }
-        if (chosen.isEmpty()) return "In diesem Zeitraum ist laut Arbeitsplan kein Arbeitstag."
+        if (chosen.isEmpty()) return tr("According to the work schedule, there is no working day in this period.")
         for (d in chosen) {
             val minutes = minutesPerDay ?: calc.scheduledMinutes(ds.settings, d).takeIf { it > 0 }
-                ?: return "Für den ${Format.shortDate(d)} gibt es keinen Arbeitsplan. Bitte Stunden pro Tag angeben."
+                ?: return tr("There is no work schedule for {0}. Please enter hours per day.", Format.date(d))
             ds.absences.filter { it.date == d.toString() }.forEach { store.deleteAbsence(it.id) }
             store.saveAbsence(
                 de.zeiterfassung.shared.Absence(
@@ -233,14 +273,14 @@ class AppController(private val context: Context) {
         val calc = de.zeiterfassung.shared.Calculator(zone)
         val now = System.currentTimeMillis()
         val (start, end) = calc.scheduledRange(ds.settings, calc.dateOf(now))
-            ?: return "Für heute ist keine Arbeitszeit eingetragen."
-        if (store.runningShift() != null) return "Es läuft schon eine Schicht."
+            ?: return tr("There are no working hours scheduled for today.")
+        if (store.runningShift() != null) return tr("A shift is already running.")
         val base = de.zeiterfassung.shared.Shift(
             id = java.util.UUID.randomUUID().toString(),
             start = start,
             end = if (now >= end) end else null,
             origin = de.zeiterfassung.shared.Origin.MANUAL,
-            note = "Standardzeit laut Arbeitsplan",
+            note = tr("Usual hours from the work schedule"),
         )
         val shift = calc.withAutoBreak(base, ds.settings)
         val error = store.saveShift(shift, validate = true)
@@ -278,7 +318,7 @@ class AppController(private val context: Context) {
      * [StampChange.breakIndex] zählt nur die Pausen mit Uhrzeit. Fehlermeldung oder null.
      */
     suspend fun changeStamps(shiftId: String, changes: List<StampChange>): String? {
-        var shift = store.datasetOnce().shifts.firstOrNull { it.id == shiftId } ?: return "Schicht nicht gefunden."
+        var shift = store.datasetOnce().shifts.firstOrNull { it.id == shiftId } ?: return tr("Shift not found.")
         val zone = java.time.ZoneId.systemDefault()
         fun moved(old: Long, h: Int, m: Int): Long = java.time.Instant.ofEpochMilli(old).atZone(zone)
             .withHour(h).withMinute(m).withSecond(0).withNano(0).toInstant().toEpochMilli()
@@ -286,14 +326,14 @@ class AppController(private val context: Context) {
         for (c in changes) {
             shift = when (c.kind) {
                 StampKind.START -> shift.copy(start = moved(shift.start, c.hour, c.minute))
-                StampKind.END -> shift.copy(end = moved(shift.end ?: return "Die Schicht läuft noch.", c.hour, c.minute))
+                StampKind.END -> shift.copy(end = moved(shift.end ?: return tr("The shift is still running."), c.hour, c.minute))
                 StampKind.BREAK_START, StampKind.BREAK_END -> {
-                    val i = timed.getOrNull(c.breakIndex) ?: return "Pause nicht gefunden."
+                    val i = timed.getOrNull(c.breakIndex) ?: return tr("Break not found.")
                     shift.copy(breaks = shift.breaks.mapIndexed { j, b ->
                         when {
                             j != i -> b
                             c.kind == StampKind.BREAK_START -> b.copy(start = moved(b.start!!, c.hour, c.minute))
-                            else -> b.copy(end = moved(b.end ?: return "Die Pause läuft noch.", c.hour, c.minute))
+                            else -> b.copy(end = moved(b.end ?: return tr("The break is still running."), c.hour, c.minute))
                         }
                     })
                 }
@@ -317,7 +357,7 @@ class AppController(private val context: Context) {
         vonKind: StampKind, vonIndex: Int,
         bisKind: StampKind?, bisIndex: Int,
     ): String? {
-        val shift = store.datasetOnce().shifts.firstOrNull { it.id == shiftId } ?: return "Schicht nicht gefunden."
+        val shift = store.datasetOnce().shifts.firstOrNull { it.id == shiftId } ?: return tr("Shift not found.")
         val timed = shift.breaks.withIndex().filter { it.value.start != null }.map { it.index }
         fun real(i: Int) = timed.getOrNull(i)
         val updated = when {
@@ -328,22 +368,22 @@ class AppController(private val context: Context) {
                 return null
             }
             vonKind == StampKind.START && bisKind == StampKind.BREAK_START -> {
-                val i = real(bisIndex) ?: return "Pause nicht gefunden."
+                val i = real(bisIndex) ?: return tr("Break not found.")
                 val b = shift.breaks[i]
-                val e = b.end ?: return "Die Pause läuft noch. Erst weiterarbeiten oder die Pause löschen."
+                val e = b.end ?: return tr("The break is still running. Either continue working or delete the break.")
                 shift.copy(start = e, breaks = shift.breaks.filterIndexed { j, _ -> j != i })
             }
             vonKind == StampKind.BREAK_END && (bisKind == StampKind.END || bisKind == null) -> {
-                val i = real(vonIndex) ?: return "Pause nicht gefunden."
+                val i = real(vonIndex) ?: return tr("Break not found.")
                 shift.copy(end = shift.breaks[i].start, breaks = shift.breaks.filterIndexed { j, _ -> j != i })
             }
             vonKind == StampKind.BREAK_END && bisKind == StampKind.BREAK_START -> {
-                val i = real(vonIndex) ?: return "Pause nicht gefunden."
-                val k = real(bisIndex) ?: return "Pause nicht gefunden."
+                val i = real(vonIndex) ?: return tr("Break not found.")
+                val k = real(bisIndex) ?: return tr("Break not found.")
                 val merged = shift.breaks[i].copy(end = shift.breaks[k].end)
                 shift.copy(breaks = shift.breaks.mapIndexedNotNull { j, b -> when (j) { i -> merged; k -> null; else -> b } })
             }
-            else -> return "Dieser Abschnitt lässt sich nicht löschen."
+            else -> return tr("This segment cannot be deleted.")
         }
         // Bliebe weniger als 1 Minute übrig, ist die Schicht als Ganzes weg.
         val end = updated.end
@@ -363,9 +403,9 @@ class AppController(private val context: Context) {
 
     /** Löscht eine Pause mit Uhrzeit aus einer Schicht. */
     suspend fun deleteBreak(shiftId: String, breakIndex: Int): String? {
-        val shift = store.datasetOnce().shifts.firstOrNull { it.id == shiftId } ?: return "Schicht nicht gefunden."
+        val shift = store.datasetOnce().shifts.firstOrNull { it.id == shiftId } ?: return tr("Shift not found.")
         val i = shift.breaks.withIndex().filter { it.value.start != null }.getOrNull(breakIndex)?.index
-            ?: return "Pause nicht gefunden."
+            ?: return tr("Break not found.")
         val error = store.saveShift(shift.copy(breaks = shift.breaks.filterIndexed { j, _ -> j != i }), validate = true)
         if (error == null) afterChange()
         return error

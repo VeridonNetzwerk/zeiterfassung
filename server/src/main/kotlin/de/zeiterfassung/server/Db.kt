@@ -253,12 +253,6 @@ class Db(file: File) {
         }
     }
 
-    private fun ResultSet.toRecord() = SyncRecord(
-        type = getString(1), id = getString(2),
-        data = getString(3)?.let { ZJson.parseToJsonElement(it) },
-        updatedAt = getLong(4), deleted = getInt(5) == 1, device = getString(6), rev = getLong(7),
-    )
-
     /** Konsistente Kopie der Datenbank (für Backups). */
     @Synchronized
     fun backupTo(target: File) {
@@ -268,4 +262,22 @@ class Db(file: File) {
     }
 
     fun close() = conn.close()
+
+    companion object {
+        /** All records of another database file, opened read-only. Throws if it is not a backup. */
+        fun readRecords(file: File): List<SyncRecord> {
+            val cfg = org.sqlite.SQLiteConfig().apply { setReadOnly(true) }
+            return DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}", cfg.toProperties()).use { c ->
+                c.prepareStatement("SELECT type, id, data, updated_at, deleted, device, rev FROM records ORDER BY rev").use {
+                    val rs = it.executeQuery(); buildList { while (rs.next()) add(rs.toRecord()) }
+                }
+            }
+        }
+
+        private fun ResultSet.toRecord() = SyncRecord(
+            type = getString(1), id = getString(2),
+            data = getString(3)?.let { ZJson.parseToJsonElement(it) },
+            updatedAt = getLong(4), deleted = getInt(5) == 1, device = getString(6), rev = getLong(7),
+        )
+    }
 }

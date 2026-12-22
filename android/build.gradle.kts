@@ -6,6 +6,14 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Version from the release tag (ZE_VERSION=2.0.0), otherwise a development version.
+val zeVersion = (System.getenv("ZE_VERSION") ?: "2.0.0-dev").removePrefix("v")
+val zeVersionCode = zeVersion.substringBefore("-").split(".").map { it.toInt() }
+    .let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
+
+// Permanent signing key. Without it the build falls back to the local debug key.
+val zeKeystore = System.getenv("ZE_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let { file(it) }
+
 android {
     namespace = "de.zeiterfassung"
     compileSdk = 35
@@ -14,13 +22,25 @@ android {
         applicationId = "de.zeiterfassung"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = zeVersionCode
+        versionName = zeVersion
+    }
+
+    if (zeKeystore != null) {
+        signingConfigs.create("permanent") {
+            storeFile = zeKeystore
+            storePassword = System.getenv("ZE_KEYSTORE_PASSWORD")
+            keyAlias = "zeiterfassung"
+            keyPassword = System.getenv("ZE_KEYSTORE_PASSWORD")
+        }
     }
 
     buildTypes {
+        val signing = signingConfigs.findByName("permanent") ?: signingConfigs.getByName("debug")
+        debug { signingConfig = signing }
         release {
             isMinifyEnabled = false
+            signingConfig = signing
         }
     }
 

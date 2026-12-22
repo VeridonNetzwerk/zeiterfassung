@@ -1,11 +1,15 @@
 package de.zeiterfassung.server
 
+import de.zeiterfassung.shared.tr
 import de.zeiterfassung.shared.ZJson
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
+import io.ktor.server.application.ApplicationCallPipeline
+import io.ktor.server.application.call
 import io.ktor.server.application.install
+import io.ktor.server.request.acceptLanguageItems
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.calllogging.CallLogging
@@ -66,15 +70,15 @@ fun Application.module(app: App) {
     install(StatusPages) {
         exception<ApiError> { call, cause -> call.respond(cause.status, ErrorResponse(cause.message)) }
         exception<SerializationException> { call, _ ->
-            call.respond(HttpStatusCode.BadRequest, ErrorResponse("Ungültiger JSON-Body."))
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse(tr("Invalid JSON body.")))
         }
         exception<io.ktor.server.plugins.BadRequestException> { call, _ ->
-            call.respond(HttpStatusCode.BadRequest, ErrorResponse("Ungültige Anfrage."))
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse(tr("Invalid request.")))
         }
         exception<Throwable> { call, cause ->
             log.error("Unerwarteter Fehler auf {} {}: {}", call.request.httpMethod, call.request.path(), cause.message)
             log.debug("Details zum unerwarteten Fehler", cause)
-            call.respond(HttpStatusCode.InternalServerError, ErrorResponse("Interner Serverfehler."))
+            call.respond(HttpStatusCode.InternalServerError, ErrorResponse(tr("Internal server error.")))
         }
     }
 
@@ -87,17 +91,21 @@ fun Application.module(app: App) {
 
     routing {
         route("/api/v1") {
+            intercept(ApplicationCallPipeline.Plugins) {
+                val wanted = runCatching { call.request.acceptLanguageItems() }.getOrNull()?.firstOrNull()?.value
+                app.localize(java.util.Locale.forLanguageTag(wanted?.takeIf { it != "*" } ?: "en"))
+            }
             authRoutes(app)
             syncRoutes(app)
             dataRoutes(app)
             exportRoutes(app)
             backupRoutes(app)
             // Unbekannte API-Pfade: klares JSON-404 statt SPA-Fallback.
-            get("{...}") { call.respond(HttpStatusCode.NotFound, ErrorResponse("Unbekannter API-Pfad.")) }
-            post("{...}") { call.respond(HttpStatusCode.NotFound, ErrorResponse("Unbekannter API-Pfad.")) }
-            put("{...}") { call.respond(HttpStatusCode.NotFound, ErrorResponse("Unbekannter API-Pfad.")) }
-            delete("{...}") { call.respond(HttpStatusCode.NotFound, ErrorResponse("Unbekannter API-Pfad.")) }
-            patch("{...}") { call.respond(HttpStatusCode.NotFound, ErrorResponse("Unbekannter API-Pfad.")) }
+            get("{...}") { call.respond(HttpStatusCode.NotFound, ErrorResponse(tr("Unknown API path."))) }
+            post("{...}") { call.respond(HttpStatusCode.NotFound, ErrorResponse(tr("Unknown API path."))) }
+            put("{...}") { call.respond(HttpStatusCode.NotFound, ErrorResponse(tr("Unknown API path."))) }
+            delete("{...}") { call.respond(HttpStatusCode.NotFound, ErrorResponse(tr("Unknown API path."))) }
+            patch("{...}") { call.respond(HttpStatusCode.NotFound, ErrorResponse(tr("Unknown API path."))) }
         }
         webRoutes(app)
     }

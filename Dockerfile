@@ -6,7 +6,8 @@
 #   Stage 2 (runtime): slim JRE, data in /data. The start script fixes the
 #                      data folder's owner and then drops root (PUID/PGID).
 # ---------------------------------------------------------------------------
-FROM eclipse-temurin:21-jdk AS build
+# The Java build is the same for every platform, so it always runs natively.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:21-jdk AS build
 WORKDIR /build
 
 # Build files first (cached layer), then the sources.
@@ -28,9 +29,9 @@ RUN mkdir -p /dist/lib && cp -r server/build/install/*/lib/. /dist/lib/
 # Runtime image: only the finished application, no build toolchain.
 # ---------------------------------------------------------------------------
 FROM eclipse-temurin:21-jre
-# curl is only needed for the health check.
+# curl is for the health check, the fonts are for PDF exports in all languages.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
+    && apt-get install -y --no-install-recommends curl fonts-dejavu-core fonts-droid-fallback \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

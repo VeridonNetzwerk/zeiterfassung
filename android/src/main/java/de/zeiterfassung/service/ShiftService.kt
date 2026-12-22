@@ -1,5 +1,6 @@
 package de.zeiterfassung.service
 
+import de.zeiterfassung.shared.tr
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
@@ -42,7 +43,7 @@ class ShiftService : Service() {
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            ongoingNotification("Schicht läuft", false),
+            ongoingNotification(tr("Shift running"), false),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
         when (intent?.action) {
@@ -67,7 +68,7 @@ class ShiftService : Service() {
             val onBreak = shift.onBreak
             val elapsedHours = shift.workedMillis(now) / 60_000L
             val manager = getSystemService(android.app.NotificationManager::class.java)
-            manager.notify(NOTIFICATION_ID, ongoingNotification("Schicht läuft · " + Format.hm(elapsedHours) + " h", onBreak))
+            manager.notify(NOTIFICATION_ID, ongoingNotification(tr("Shift running") + " · " + Format.hm(elapsedHours) + " h", onBreak))
             checkReminder(store, shift.id, now)
             delay(60_000)
         }
@@ -81,11 +82,11 @@ class ShiftService : Service() {
         val elapsed = now - shift.start
         if (elapsed >= settings.reminderHours.toLong() * 3_600_000L) {
             remindedShiftId = shiftId
-            val note = "Du bist seit ${settings.reminderHours} Stunden eingestempelt. " +
-                "Ausstempeln nicht vergessen, wenn du fertig bist."
+            val note = tr("You have been clocked in for {0} hours.", settings.reminderHours) + " " +
+                tr("Don't forget to clock out when you're done.")
             val notification = NotificationCompat.Builder(this, App.CHANNEL_REMINDER)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentTitle("Noch eingestempelt?")
+                .setContentTitle(tr("Still clocked in?"))
                 .setContentText(note)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(note))
                 .setContentIntent(openAppIntent())
@@ -99,16 +100,16 @@ class ShiftService : Service() {
         val builder = NotificationCompat.Builder(this, App.CHANNEL_SHIFT)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
-            .setContentText(if (onBreak) "Pause läuft" else "Tipp zum Öffnen der App")
+            .setContentText(if (onBreak) tr("Break running") else tr("Tap to open the app"))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openAppIntent())
             .addAction(
                 0,
-                if (onBreak) "Weiter" else "Pause",
+                if (onBreak) tr("Continue") else tr("Break"),
                 serviceIntent(ACTION_TOGGLE_PAUSE),
             )
-            .addAction(0, "Ausstempeln", serviceIntent(ACTION_CLOCK_OUT))
+            .addAction(0, tr("Clock out"), serviceIntent(ACTION_CLOCK_OUT))
         return builder.build()
     }
 

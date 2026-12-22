@@ -11,6 +11,12 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 class ExportPausenTest {
+    @kotlin.test.BeforeTest
+    fun german() {
+        de.zeiterfassung.shared.I18n.use("de")
+        de.zeiterfassung.shared.Format.use("de", "DE", "EUR")
+    }
+
     private val zone = ZoneId.of("Europe/Berlin")
     private fun t(s: String) = LocalDateTime.parse(s).atZone(zone).toInstant().toEpochMilli()
 

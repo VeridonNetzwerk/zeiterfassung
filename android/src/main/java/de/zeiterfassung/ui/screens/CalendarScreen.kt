@@ -1,5 +1,6 @@
 package de.zeiterfassung.ui.screens
 
+import de.zeiterfassung.shared.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.zeiterfassung.shared.Calculator
+import de.zeiterfassung.shared.Countries
 import de.zeiterfassung.shared.Format
 import de.zeiterfassung.shared.Origin
 import de.zeiterfassung.shared.Shift
@@ -78,6 +80,7 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
             .filter { YearMonth.from(it) == month }
             .toSet()
     }
+    val holidays = Countries.holidays(state.dataset.settings.country, state.dataset.settings.region)
     val overlaps = remember(state.dataset) { calc.overlaps(state.dataset.shifts, System.currentTimeMillis()) }
 
     ZweiSpalten(modifier, links = {
@@ -102,7 +105,7 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
                 shape = MaterialTheme.shapes.large,
             ) {
                 Text(
-                    "${overlaps.size} Schichten überschneiden sich – bitte von Hand aufräumen.",
+                    tr("Overlapping shifts: {0}. Please fix them by hand.", overlaps.size),
                     modifier = Modifier.padding(12.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onErrorContainer,
@@ -111,10 +114,8 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
         }
 
         // Wochentage
-        val weekdayNames = (1..7).map {
-            LocalDate.of(2024, 1, 8).plusDays((it - 1).toLong())
-                .dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.GERMANY)
-        }
+        val firstDay = Countries[state.dataset.settings.country]?.firstDay ?: 1
+        val weekdayNames = (0..6).map { Format.weekdayShort((firstDay - 1 + it) % 7 + 1) }
         Row(modifier = Modifier.fillMaxWidth()) {
             weekdayNames.forEach { name ->
                 Text(
@@ -128,7 +129,7 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
         }
         // Monatsraster (6 Zeilen à 7 Tage)
         val firstOfMonth = month.atDay(1)
-        val gridStart = firstOfMonth.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val gridStart = firstOfMonth.with(TemporalAdjusters.previousOrSame(DayOfWeek.of(firstDay)))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             for (week in 0 until 6) {
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -161,7 +162,9 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
                             Text(
                                 date.dayOfMonth.toString(),
                                 style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (date in holidays && inMonth) FontWeight.Bold else null,
                                 color = when {
+                                    date in holidays && !marked && !abwesend && inMonth -> fehlbetragColor()
                                     marked && inMonth -> MaterialTheme.colorScheme.onPrimary
                                     abwesend && inMonth -> MaterialTheme.colorScheme.onTertiaryContainer
                                     inMonth -> MaterialTheme.colorScheme.onSurface
@@ -191,10 +194,13 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    holidays[day]?.let {
+                        Text(it.name, style = MaterialTheme.typography.bodyMedium, color = fehlbetragColor())
+                    }
                     Spacer(Modifier.height(6.dp))
                     val abwesenheiten = state.dataset.absences.filter { it.date == day.toString() }
                     if (shiftsOfDay.isEmpty() && abwesenheiten.isEmpty()) {
-                        Text("Keine Schichten an diesem Tag.", style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("No shifts on this day."), style = MaterialTheme.typography.bodyMedium)
                     }
                     abwesenheiten.forEach { a -> AbwesenheitZeile(a) { vm.deleteAbsence(a.id) } }
                     shiftsOfDay.forEach { shift ->
@@ -210,14 +216,14 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.large,
                     ) {
-                        Text("Schicht nachtragen")
+                        Text(tr("Add shift"))
                     }
                     FilledTonalButton(
                         onClick = { abwesenheitDialog = true },
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.large,
                     ) {
-                        Text("Krank oder Urlaub eintragen")
+                        Text(tr("Add sick or vacation"))
                     }
                 }
             }
@@ -258,18 +264,18 @@ private fun ShiftRow(shift: Shift, onEdit: () -> Unit, onDelete: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             val range = Format.time(shift.start, zone) + " – " +
-                (shift.end?.let { Format.time(it, zone) } ?: "läuft")
+                (shift.end?.let { Format.time(it, zone) } ?: tr("running"))
             Text(range + "  ·  " + Format.hm(shift.workedMinutes(System.currentTimeMillis())) + " h")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (shift.origin == Origin.LIVE) "live" else "nachgetragen",
+                    if (shift.origin == Origin.LIVE) "live" else tr("added later"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 val editedAt = shift.editedAt
                 if (editedAt != null) {
                     Text(
-                        " · geändert am " + Format.dateTime(editedAt, zone),
+                        " · " + tr("changed on {0}", Format.dateTime(editedAt, zone)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     )
@@ -277,7 +283,7 @@ private fun ShiftRow(shift: Shift, onEdit: () -> Unit, onDelete: () -> Unit) {
             }
             val pausen = Format.breaks(shift, zone)
             Text(
-                if (pausen.isEmpty()) "ohne Pause" else "Pause $pausen",
+                if (pausen.isEmpty()) tr("without break") else tr("Break {0}", pausen),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
             )
@@ -285,8 +291,8 @@ private fun ShiftRow(shift: Shift, onEdit: () -> Unit, onDelete: () -> Unit) {
                 Text(shift.note, style = MaterialTheme.typography.bodySmall)
             }
         }
-        TextButton(onClick = onEdit) { Text("Ändern") }
-        TextButton(onClick = onDelete) { Text("Löschen", color = fehlbetragColor()) }
+        TextButton(onClick = onEdit) { Text(tr("Change")) }
+        TextButton(onClick = onDelete) { Text(tr("Delete"), color = fehlbetragColor()) }
     }
 }
 
@@ -332,72 +338,69 @@ private fun ShiftDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Schicht nachtragen" else "Schicht ändern") },
+        title = { Text(if (existing == null) tr("Add shift") else tr("Edit shift")) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(
-                    value = date, onValueChange = { date = it },
-                    label = { Text("Datum (JJJJ-MM-TT)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                )
+                de.zeiterfassung.ui.DatumFeld(tr("Date"), date, { date = it }, Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    de.zeiterfassung.ui.ZeitFeld("Beginn", start, { start = it }, Modifier.weight(1f), "08:00")
-                    de.zeiterfassung.ui.ZeitFeld("Ende", end, { end = it }, Modifier.weight(1f), "16:00")
+                    de.zeiterfassung.ui.ZeitFeld(tr("Start"), start, { start = it }, Modifier.weight(1f), "08:00")
+                    de.zeiterfassung.ui.ZeitFeld(tr("End"), end, { end = it }, Modifier.weight(1f), "16:00")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = endNextDay, onCheckedChange = { endNextDay = it })
-                    Text("Ende erst am nächsten Tag", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("Ends the next day"), style = MaterialTheme.typography.bodyMedium)
                 }
 
-                Text("Pausen", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(tr("Breaks"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (pausen.isEmpty()) {
                     Text(
-                        "Keine Pause. Trag sie mit Uhrzeit ein, dann ist sie im Monatsbericht nachweisbar.",
+                        tr("No break. Enter it with start and end so it can be proven in the monthly report."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                     )
                 }
                 pausen.forEachIndexed { i, p ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Pause ${i + 1}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text(tr("Break {0}", i + 1), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         androidx.compose.material3.IconButton(onClick = { pausen.removeAt(i) }) {
                             androidx.compose.material3.Icon(
                                 androidx.compose.ui.res.painterResource(de.zeiterfassung.R.drawable.ic_delete),
-                                contentDescription = "Pause ${i + 1} entfernen", tint = fehlbetragColor(),
+                                contentDescription = tr("Remove break {0}", i + 1), tint = fehlbetragColor(),
                             )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        de.zeiterfassung.ui.ZeitFeld("von", p.von, { pausen[i] = p.copy(von = it) }, Modifier.weight(1f), "12:00")
-                        de.zeiterfassung.ui.ZeitFeld("bis", p.bis, { pausen[i] = p.copy(bis = it) }, Modifier.weight(1f), "12:30")
+                        de.zeiterfassung.ui.ZeitFeld(tr("from"), p.von, { pausen[i] = p.copy(von = it) }, Modifier.weight(1f), "12:00")
+                        de.zeiterfassung.ui.ZeitFeld(tr("to"), p.bis, { pausen[i] = p.copy(bis = it) }, Modifier.weight(1f), "12:30")
                     }
                 }
                 FilledTonalButton(onClick = { pausen.add(PausenEingabe("", "")) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("+ Pause hinzufügen")
+                    Text(tr("+ Add break"))
                 }
                 if (ohneUhrzeitAlt > 0) {
                     OutlinedTextField(
                         value = ohneUhrzeit, onValueChange = { ohneUhrzeit = it },
-                        label = { Text("Pause ohne Uhrzeit (Minuten)") },
-                        supportingText = { Text("Von einem älteren Eintrag. Leeren, wenn du die Pause oben mit Uhrzeit einträgst.") },
+                        label = { Text(tr("Break without time (minutes)")) },
+                        supportingText = { Text(tr("From an older entry. Clear it if you enter the break above with start and end.")) },
                         singleLine = true, modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
                 OutlinedTextField(
                     value = note, onValueChange = { note = it },
-                    label = { Text("Notiz") }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text(tr("Note")) }, modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
             Button(onClick = {
                 onSave(date, start, end, pausen.toList(), ohneUhrzeit.trim().toIntOrNull() ?: 0, endNextDay, note)
-            }) { Text("Speichern") }
+            }) { Text(tr("Save")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }
 

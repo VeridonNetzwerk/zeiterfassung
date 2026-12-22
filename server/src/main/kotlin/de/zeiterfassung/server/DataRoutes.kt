@@ -1,5 +1,6 @@
 package de.zeiterfassung.server
 
+import de.zeiterfassung.shared.tr
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -17,7 +18,7 @@ fun Route.dataRoutes(app: App) {
     get("/month/{ym}") {
         call.auth(app)
         val ym = runCatching { YearMonth.parse(call.parameters["ym"]) }
-            .getOrElse { badRequest("Ungültiger Monat (erwartet JJJJ-MM).") }
+            .getOrElse { badRequest(tr("Invalid month (expected YYYY-MM).")) }
         call.respond(app.monthDetail(ym))
     }
 

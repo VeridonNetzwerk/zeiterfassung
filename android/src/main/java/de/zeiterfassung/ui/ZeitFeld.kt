@@ -1,5 +1,7 @@
 package de.zeiterfassung.ui
 
+import de.zeiterfassung.shared.Format
+import de.zeiterfassung.shared.tr
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,11 +68,13 @@ fun ZeitFeld(
         label = { Text(label) },
         placeholder = { Text(placeholder) },
         singleLine = true,
+        // The field itself is always 24 hours; where that is unusual, the local form is shown below.
+        supportingText = if (is24Hour()) null else parseUhrzeit(wert)?.let { (h, m) -> { Text(Format.time(LocalTime.of(h, m))) } },
         isError = wert.isNotBlank() && parseUhrzeit(wert) == null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         trailingIcon = {
             IconButton(onClick = { uhr = true }) {
-                Icon(painterResource(R.drawable.ic_tab_today), contentDescription = "Uhrzeit auf der Uhr wählen")
+                Icon(painterResource(R.drawable.ic_tab_today), contentDescription = tr("Choose the time on the clock"))
             }
         },
         modifier = modifier,
@@ -84,25 +88,27 @@ fun ZeitFeld(
     }
 }
 
-/** Die Uhr von Material/Android zum Einstellen einer Uhrzeit (24 Stunden). */
+@Composable
+private fun is24Hour(): Boolean =
+    android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
+
+/** Die Uhr von Material/Android zum Einstellen einer Uhrzeit. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UhrDialog(titel: String, stunde: Int, minute: Int, onDismiss: () -> Unit, onOk: (Int, Int) -> Unit) {
-    val state = rememberTimePickerState(initialHour = stunde, initialMinute = minute, is24Hour = true)
+    val state = rememberTimePickerState(initialHour = stunde, initialMinute = minute, is24Hour = is24Hour())
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(titel) },
         text = { if (isWide()) TimeInput(state = state) else TimePicker(state = state) },
         confirmButton = { Button(onClick = { onOk(state.hour, state.minute) }) { Text("OK") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }
 
 /** "Mo, 21.12.2026" für ein ISO-Datum; leer bei ungültigem Datum. */
 fun datumText(iso: String): String = runCatching {
-    val d = LocalDate.parse(iso)
-    listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")[d.dayOfWeek.value - 1] +
-        ", %02d.%02d.%d".format(d.dayOfMonth, d.monthValue, d.year)
+    Format.dayDate(LocalDate.parse(iso))
 }.getOrDefault("")
 
 /**
@@ -143,7 +149,7 @@ fun DatumFeld(label: String, iso: String, onChange: (String) -> Unit, modifier: 
                     offen = false
                 }) { Text("OK") }
             },
-            dismissButton = { TextButton(onClick = { offen = false }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { offen = false }) { Text(tr("Cancel")) } },
         ) {
             androidx.compose.material3.DatePicker(state = state, showModeToggle = false)
         }

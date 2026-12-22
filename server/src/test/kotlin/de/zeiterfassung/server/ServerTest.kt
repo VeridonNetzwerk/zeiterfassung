@@ -227,7 +227,7 @@ class ServerTest {
         assertEquals("application/pdf", pdf.headers[HttpHeaders.ContentType]?.substringBefore(";"))
         assertEquals("%PDF", pdf.body<ByteArray>().take(4).toByteArray().decodeToString())
 
-        val csv = client.get("/api/v1/export/$ym/csv") { header(HttpHeaders.Cookie, cookie) }.body<String>()
+        val csv = client.get("/api/v1/export/$ym/csv") { header(HttpHeaders.AcceptLanguage, "de-DE"); header(HttpHeaders.Cookie, cookie) }.body<String>()
         assertTrue(csv.startsWith("\uFEFF"))
         assertTrue(csv.contains("Datum;Beginn"))
         assertTrue(csv.contains(Format.date(start, zone)))
@@ -412,5 +412,69 @@ class ServerTest {
             setBody(SyncRequest(0, listOf(falsch)))
         }
         assertEquals(HttpStatusCode.BadRequest, r2.status)
+    }
+
+    @Test
+    fun `Backup wiederherstellen bringt alte Daten als neue Aenderungen zurueck`() = testApplication {
+        val app = newApp()
+        application { module(app) }
+        val client = jsonClient()
+        richteEinrichtungEin(client)
+        val token = client.post("/api/v1/app/login") {
+            contentType(ContentType.Application.Json); setBody(LoginRequest("flo", "ein-langes-passwort", "Pixel"))
+        }.body<AppLoginResponse>().token
+        app.db.applyChanges(listOf(shiftRecord("a", 1_000_000, 5_000_000, 1, "alt"), shiftRecord("b", 6_000_000, 9_000_000, 1)), "Pixel", 1)
+        val backup = java.io.File.createTempFile("backup", ".db").also { it.delete(); app.db.backupTo(it) }
+        val before = app.db.currentRev()
+        app.db.applyChanges(
+            listOf(shiftRecord("a", 1_000_000, 5_000_000, 2, "neu"), shiftRecord("b", 0, 0, 2).copy(data = null, deleted = true), shiftRecord("c", 10_000_000, 12_000_000, 2)),
+            "Pixel", 2,
+        )
+
+        suspend fun upload(bytes: ByteArray, auth: String?) = client.post("/api/v1/backups/restore") {
+            auth?.let { bearerAuth(it) }; contentType(ContentType.Application.OctetStream); setBody(bytes)
+        }
+        assertEquals(HttpStatusCode.Unauthorized, upload(backup.readBytes(), null).status)
+        assertEquals(HttpStatusCode.BadRequest, upload("keine Datenbank".toByteArray(), token).status)
+        val r = upload(backup.readBytes(), token)
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        assertEquals(3, r.body<RestoreResponse>().changes)
+
+        val live = app.dataset().shifts.associateBy { it.id }
+        assertEquals(setOf("a", "b"), live.keys)
+        assertEquals("alt", live.getValue("a").note)
+        // Other devices get everything with the next sync, and the history is complete.
+        assertEquals(setOf("a", "b", "c"), app.db.recordsSince(before + 3).map { it.id }.toSet())
+        assertEquals(3, app.db.history(RecordTypes.SHIFT, "a").size)
+        assertEquals(1, app.backups.list().size)
+        assertTrue(app.db.hasUser())
+        backup.delete()
+    }
+
+    @Test
+    fun `Sprachen Laender und Feiertage werden ausgeliefert`() = testApplication {
+        val app = newApp()
+        application { module(app) }
+        for (path in listOf("/lang/de.json", "/lang/zh-TW.json", "/countries.json", "/holidays/DE.json")) {
+            val r = client.get(path)
+            assertEquals(HttpStatusCode.OK, r.status, path)
+            assertTrue(r.headers[HttpHeaders.ContentType]!!.contains("json"), path)
+        }
+        val german = client.get("/api/v1/session") { header(HttpHeaders.AcceptLanguage, "de-DE,de;q=0.9") }.bodyAsText()
+        assertTrue("angemeldet" in german.lowercase(), german)
+        val english = client.get("/api/v1/session") { header(HttpHeaders.AcceptLanguage, "en-US") }.bodyAsText()
+        assertTrue("signed in" in english.lowercase(), english)
+    }
+
+    @Test
+    fun `PDF enthaelt eingebettete Schriften fuer alle Sprachen`() {
+        val now = 1_797_000_000_000
+        for (lang in de.zeiterfassung.shared.I18n.LANGUAGES.keys) {
+            de.zeiterfassung.shared.I18n.use(lang)
+            Format.use(lang, "DE", "EUR")
+            val pdf = Export(zone).monthPdf(de.zeiterfassung.shared.Dataset(), YearMonth.of(2026, 12), now)
+            System.getenv("ZE_PDF_OUT")?.let { java.io.File(it, "$lang.pdf").writeBytes(pdf) }
+            assertTrue(pdf.size > 1000, lang)
+        }
     }
 }

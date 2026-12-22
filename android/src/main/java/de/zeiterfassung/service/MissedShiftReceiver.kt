@@ -1,5 +1,6 @@
 package de.zeiterfassung.service
 
+import de.zeiterfassung.shared.tr
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -20,9 +21,9 @@ class MissedShiftReceiver : BroadcastReceiver() {
             try {
                 val today = LocalDate.now().toString()
                 val result: String? = when (intent.action) {
-                    ACTION_STANDARD -> controller.fillStandardToday() ?: "Standardzeit eingetragen."
-                    ACTION_SICK -> controller.addAbsences(today, today, AbsenceKind.SICK, null, "") ?: "Krank eingetragen. Gute Besserung!"
-                    ACTION_VACATION -> controller.addAbsences(today, today, AbsenceKind.VACATION, null, "") ?: "Urlaub eingetragen."
+                    ACTION_STANDARD -> controller.fillStandardToday() ?: tr("Usual hours recorded.")
+                    ACTION_SICK -> controller.addAbsences(today, today, AbsenceKind.SICK, null, "") ?: tr("Sick day recorded. Get well soon!")
+                    ACTION_VACATION -> controller.addAbsences(today, today, AbsenceKind.VACATION, null, "") ?: tr("Vacation recorded.")
                     ACTION_DISMISS -> { controller.dismissMissedToday(); null }
                     else -> null
                 }

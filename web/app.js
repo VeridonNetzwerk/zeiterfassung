@@ -10,7 +10,7 @@ const appRoot = document.getElementById("app");
 
 /* ==================== Design: hell, dunkel oder wie das System ==================== */
 
-const THEMEN = { system: "Wie System", light: "Hell", dark: "Dunkel" };
+const THEMEN = { system: trKey("Same as system"), light: trKey("Light"), dark: trKey("Dark") };
 
 function aktuellesThema() {
   const t = localStorage.getItem("ze-thema");
@@ -27,12 +27,12 @@ document.documentElement.dataset.theme = aktuellesThema();
 
 /* Akzentfarben wie in der App: [hell, hell-Fläche, dunkel, dunkel-Fläche]. */
 const FARBEN = {
-  gruen: { name: "Grün", werte: null },
-  petrol: { name: "Petrol", werte: ["#00686D", "#C3EBEC", "#7FD3D6", "#0B4F53"] },
-  blau: { name: "Blau", werte: ["#1F5CA6", "#D5E3F8", "#9EC3F3", "#1C4372"] },
-  lila: { name: "Lila", werte: ["#6747A6", "#E5DBF8", "#CBB7F5", "#47317C"] },
-  beere: { name: "Beere", werte: ["#A42F57", "#F8D8E2", "#F3A8C0", "#762342"] },
-  orange: { name: "Orange", werte: ["#9C4E0B", "#FBDFC6", "#F4B37C", "#6B380C"] },
+  gruen: { name: trKey("Green"), werte: null },
+  petrol: { name: trKey("Petrol"), werte: ["#00686D", "#C3EBEC", "#7FD3D6", "#0B4F53"] },
+  blau: { name: trKey("Blue"), werte: ["#1F5CA6", "#D5E3F8", "#9EC3F3", "#1C4372"] },
+  lila: { name: trKey("Purple"), werte: ["#6747A6", "#E5DBF8", "#CBB7F5", "#47317C"] },
+  beere: { name: trKey("Berry"), werte: ["#A42F57", "#F8D8E2", "#F3A8C0", "#762342"] },
+  orange: { name: trKey("Orange"), werte: ["#9C4E0B", "#FBDFC6", "#F4B37C", "#6B380C"] },
 };
 
 function aktuelleFarbe() {
@@ -138,15 +138,125 @@ function uuid() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/* ==================== Deutsche Formatierung (1:1 nach shared/Format.kt) ==================== */
+/* ==================== Sprache und Land (wie shared/I18n.kt und Countries.kt) ==================== */
 
-const MONATE_DE = ["Januar", "Februar", "März", "April", "Mai", "Juni",
-  "Juli", "August", "September", "Oktober", "November", "Dezember"];
-const MONATE_KURZ = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun",
-  "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
-const WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-// Index nach Date.getDay(): 0 = Sonntag
-const WOCHENTAGE_TAG = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+const SPRACHEN = {
+  en: "English", de: "Deutsch", es: "Español", fr: "Français", it: "Italiano", ja: "日本語", ko: "한국어",
+  nl: "Nederlands", pl: "Polski", "pt-BR": "Português (Brasil)", ru: "Русский", tr: "Türkçe",
+  "zh-CN": "简体中文", "zh-TW": "繁體中文",
+};
+
+/** Aktive Sprache, Land, Region und Währung; laender kommt aus /countries.json. */
+const region = { sprache: "en", land: "", gebiet: "", waehrung: "EUR", laender: {}, texte: {}, feiertage: new Map() };
+
+/** Übersetzt einen englischen Text; {0}, {1} … werden ersetzt. Ohne Übersetzung bleibt er englisch. */
+function tr(text, ...werte) {
+  const t = region.texte[text] || text;
+  return t.replace(/\{(\d)\}/g, (alles, i) => (i in werte ? String(werte[i]) : alles));
+}
+
+/** Merkt einen Text für die Übersetzung vor, der erst später mit tr() angezeigt wird. */
+function trKey(text) { return text; }
+
+/** Sprachkennung für Datum, Uhrzeit und Zahlen, z. B. "de-AT". */
+function gebiet() {
+  const basis = { "zh-CN": "zh-Hans", "zh-TW": "zh-Hant", "pt-BR": "pt" }[region.sprache] || region.sprache;
+  const land = region.land || { "zh-CN": "CN", "zh-TW": "TW", "pt-BR": "BR" }[region.sprache];
+  return land ? `${basis}-${land}` : basis;
+}
+
+/** Passende Sprache zur Einstellung des Browsers. */
+function browserSprache() {
+  for (const l of navigator.languages || [navigator.language || "en"]) {
+    const t = String(l).toLowerCase();
+    if (t.startsWith("zh")) return /hant|tw|hk|mo/.test(t) ? "zh-TW" : "zh-CN";
+    if (t.startsWith("pt")) return "pt-BR";
+    if (SPRACHEN[t.split("-")[0]]) return t.split("-")[0];
+  }
+  return "en";
+}
+
+function browserLand() {
+  try { return new Intl.Locale(navigator.language).maximize().region || ""; } catch { return ""; }
+}
+
+async function holeJson(pfad) {
+  try {
+    const res = await fetch(pfad);
+    return res.ok ? await res.json() : null;
+  } catch { return null; }
+}
+
+/** Noch nichts erfasst und kein Land gewählt: frische Installation. */
+function brauchtEinrichtung() {
+  const d = zustand.dataset;
+  return !!d && !d.einstellungen.country && d.leer;
+}
+
+/**
+ * Stellt Sprache, Formate, Währung und Feiertage ein. Wer schon vor der Länderwahl
+ * Daten hatte, bleibt bei Deutschland und Euro (wie Region.resolve).
+ */
+async function setzeRegion(einst, leer) {
+  const sprache = SPRACHEN[einst.language] ? einst.language : browserSprache();
+  if (sprache !== region.sprache || !region.geladen) {
+    region.texte = (sprache !== "en" && await holeJson(`/lang/${sprache}.json`)) || {};
+    region.sprache = sprache;
+    region.geladen = true;
+  }
+  document.documentElement.lang = sprache;
+  if (Object.keys(region.laender).length === 0) region.laender = (await holeJson("/countries.json")) || {};
+  const land = einst.country || (leer ? (region.laender[browserLand()] ? browserLand() : "") : "DE");
+  const gebietNeu = einst.region || "";
+  if (land !== region.land || gebietNeu !== region.gebiet) {
+    region.feiertage = land ? await holeFeiertage(land, gebietNeu) : new Map();
+  }
+  region.land = land;
+  region.gebiet = gebietNeu;
+  region.waehrung = einst.currency || (region.laender[land] || {}).currency || "EUR";
+}
+
+/** Feiertage als Map: ISO-Datum → { eigen, englisch }. */
+async function holeFeiertage(land, gebietCode) {
+  const daten = await holeJson(`/holidays/${land}.json`);
+  const map = new Map();
+  if (!daten) return map;
+  for (const [datum, name, nur] of daten.days) {
+    if (nur && !nur.includes(gebietCode)) continue;
+    const n = daten.names[name];
+    map.set(datum, { eigen: n[0], englisch: n[n.length - 1] });
+  }
+  return map;
+}
+
+function feiertagName(iso) {
+  const f = region.feiertage.get(iso);
+  return f ? (region.sprache === "en" ? f.englisch : f.eigen) : null;
+}
+
+/** Erster Tag der Woche: 1 = Montag … 7 = Sonntag. */
+function ersterTag() {
+  return (region.laender[region.land] || {}).firstDay || 1;
+}
+
+/** Die Wochentage 1 bis 7 in der Reihenfolge des Landes. */
+function wochenfolge() {
+  return [0, 1, 2, 3, 4, 5, 6].map((i) => ((ersterTag() - 1 + i) % 7) + 1);
+}
+
+function landName(code) {
+  try { return new Intl.DisplayNames([gebiet()], { type: "region" }).of(code) || code; } catch { return code; }
+}
+
+/** Gesetzliche Mindestpausen, nur für Länder mit geprüfter Quelle. */
+function pausenRegelText() {
+  const b = (region.laender[region.land] || {}).breaks;
+  if (!b) return null;
+  return tr("Minimum break by law ({0}): {1}", landName(region.land),
+    b.rules.map(([std, min]) => tr("{0} min for more than {1} h", min, std)).join(", "));
+}
+
+/* ==================== Formatierung (1:1 nach shared/Format.kt) ==================== */
 
 function pad2(n) { return String(n).padStart(2, "0"); }
 
@@ -163,35 +273,49 @@ function signedHm(minuten) {
   return "±0:00";
 }
 
-/** 49700 → "497,00 €"; Tausender mit Punkt wie Locale.GERMANY (Format.euro). */
+/** 49700 → "497,00 €", "$497.00" oder "¥497"; gespeichert wird immer in Hundertsteln (Format.money). */
 function euro(cents) {
-  const a = Math.abs(cents);
-  const ganze = String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return (cents < 0 ? "−" : "") + ganze + "," + pad2(a % 100) + " €";
+  const f = new Intl.NumberFormat(gebiet(), { style: "currency", currency: region.waehrung,
+    minimumFractionDigits: nachkommastellen(), maximumFractionDigits: nachkommastellen() });
+  return (cents < 0 ? "−" : "") + f.format(Math.abs(cents) / 100);
+}
+
+/** Nachkommastellen der Währung, höchstens 2 (Yen und Won haben keine). */
+function nachkommastellen() {
+  const n = new Intl.NumberFormat("en", { style: "currency", currency: region.waehrung }).resolvedOptions().maximumFractionDigits;
+  return Math.min(2, n);
+}
+
+function waehrungszeichen() {
+  return new Intl.NumberFormat(gebiet(), { style: "currency", currency: region.waehrung })
+    .formatToParts(0).find((t) => t.type === "currency").value;
+}
+
+/** Dezimalzeichen des Landes. */
+function komma() {
+  return new Intl.NumberFormat(gebiet()).formatToParts(1.5).find((t) => t.type === "decimal").value;
 }
 
 /** Betrag ohne Tausender für Eingabefelder: 123456 → "1234,56". */
 function euroEingabe(cents) {
   const a = Math.abs(cents);
-  return (cents < 0 ? "−" : "") + String(Math.floor(a / 100)) + "," + pad2(a % 100);
+  return (cents < 0 ? "−" : "") + String(Math.floor(a / 100)) + (nachkommastellen() ? komma() + pad2(a % 100) : "");
 }
 
-/** "14,20" / "14.20" / "14 €" → 1420; null bei ungültiger Eingabe (Format.parseEuro). */
+/** "14,20", "14.20", "1.234,50" oder "1,234.50" → Hundertstel; null bei ungültiger Eingabe (Format.parseMoney). */
 function parseEuro(eingabe) {
-  let t = String(eingabe).trim().replace(/€/g, "").replace(/ /g, "").replace(/\./g, ",");
-  if (!t) return null;
-  const teile = t.split(",");
-  if (teile.length > 2) return null;
-  const whole = teile[0] === "" ? "0" : teile[0];
-  const ganze = Number(whole);
-  if (!Number.isFinite(ganze) || !Number.isInteger(ganze)) return null;
-  let frac = 0;
-  if (teile.length === 2) {
-    const f = (teile[1] + "00").slice(0, 2);
-    if (!/^\d{2}$/.test(f)) return null;
-    frac = Number(f);
-  }
-  return ganze * 100 + frac;
+  let t = String(eingabe).replace(/−/g, "-").replace(/[^\d.,-]/g, "").replace(/^\.+|\.+$/g, "");
+  const minus = t.startsWith("-");
+  if (minus) t = t.slice(1);
+  if (!t || t.includes("-")) return null;
+  const sep = Math.max(t.lastIndexOf("."), t.lastIndexOf(","));
+  const dezimal = sep >= 0 && t.length - sep - 1 <= 2;
+  const gruppen = (dezimal ? t.slice(0, sep) : t).split(/[.,]/);
+  if (gruppen.length > 1 && gruppen.slice(1).some((g) => g.length !== 3)) return null;
+  const ganze = Number(gruppen.join("") || "0");
+  const rest = dezimal ? Number((t.slice(sep + 1) + "00").slice(0, 2)) : 0;
+  if (!Number.isSafeInteger(ganze)) return null;
+  return (minus ? -1 : 1) * (ganze * 100 + rest);
 }
 
 /** "12:30" / "12,5" / "−7" / "7 h" → Minuten; null bei ungültiger Eingabe (Format.parseHours). */
@@ -217,13 +341,47 @@ function parseStunden(eingabe) {
 }
 
 function formatDatum(millis) {
-  const d = new Date(millis);
-  return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`;
+  return new Intl.DateTimeFormat(gebiet(), { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(millis));
 }
 
 function formatZeit(millis) {
-  const d = new Date(millis);
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return new Intl.DateTimeFormat(gebiet(), { timeStyle: "short" }).format(new Date(millis));
+}
+
+/** ISO-Datum als lokales Date (ohne Zeitzonen-Sprung). */
+function dateVonIso(iso) {
+  const [j, m, t] = String(iso).split("-").map(Number);
+  return new Date(j, m - 1, t || 1);
+}
+
+/** "2026-12-21" → "21.12.2026" in der Schreibweise des Landes. */
+function isoDatum(iso) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(iso)) ? formatDatum(dateVonIso(iso).getTime()) : String(iso);
+}
+
+/** "16:30" aus dem Arbeitsplan in der Schreibweise des Landes. */
+function uhrzeit(hhmmText) {
+  const t = hhmm(hhmmText);
+  return t ? formatZeit(new Date(2026, 0, 1, t[0], t[1]).getTime()) : hhmmText;
+}
+
+/** "Montag, 21. Dezember 2026" */
+function tagDatum(iso) {
+  return new Intl.DateTimeFormat(gebiet(), { dateStyle: "full" }).format(dateVonIso(iso));
+}
+
+function wochentagKurz(d) {
+  return new Intl.DateTimeFormat(gebiet(), { weekday: "short" }).format(d);
+}
+
+/** 1 = Montag … 7 = Sonntag */
+function wochentagName(tag) {
+  const t = new Intl.DateTimeFormat(gebiet(), { weekday: "long" }).format(new Date(2024, 0, tag));
+  return t.charAt(0).toLocaleUpperCase(gebiet()) + t.slice(1);
+}
+
+function monatKurz(ym) {
+  return new Intl.DateTimeFormat(gebiet(), { month: "short" }).format(dateVonIso(ym));
 }
 
 function formatDateTime(millis) {
@@ -233,14 +391,14 @@ function formatDateTime(millis) {
 /** Bytes lesbar machen, deutsch, z. B. „1,2 MB”. */
 function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace(".", ",")} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace(".", komma())} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", komma())} MB`;
 }
 
 /** "2026-11" → "November 2026". */
 function monthName(ym) {
-  const [j, m] = ym.split("-");
-  return `${MONATE_DE[Number(m) - 1]} ${j}`;
+  const t = new Intl.DateTimeFormat(gebiet(), { month: "long", year: "numeric" }).format(dateVonIso(ym));
+  return t.charAt(0).toLocaleUpperCase(gebiet()) + t.slice(1);
 }
 
 function heuteYm() {
@@ -305,9 +463,11 @@ function datasetAusRecords(records) {
     loehn: hole("wage").sort((a, b) => String(a.validFrom).localeCompare(String(b.validFrom))),
     buchungen: hole("adjustment").sort((a, b) => String(a.date).localeCompare(String(b.date))),
     zahlungen: hole("payment"),
-    einstellungen: hole("settings")[0] || { id: "global", employerName: "Arbeitgeber", reminderHours: 9 },
-    abwesenheiten: hole("absence").sort((a, b) => String(a.date).localeCompare(String(b.date))),
+    einstellungen: hole("settings")[0] || { id: "global", employerName: "", reminderHours: 9 },
+    abwesenheiten: hole("absence").filter((a) => a.kind !== "HOLIDAY").sort((a, b) => String(a.date).localeCompare(String(b.date))),
   };
+  const e = zustand.dataset.einstellungen;
+  zustand.dataset.leer = !live.some((r) => r.type !== "settings") && !e.employerName && !(e.schedule || []).length;
 }
 
 /* ==================== API-Client ==================== */
@@ -324,12 +484,16 @@ class ApiError extends Error {
  * Anfragen (POST/DELETE) geht der CSRF-Header aus dem /session-Ergebnis mit.
  * Serverfehler sind immer { error: "Klarer deutscher Text" }.
  */
-async function api(pfad, { methode = "GET", body = null } = {}) {
+async function api(pfad, { methode = "GET", body = null, datei = null } = {}) {
   const init = { method: methode, credentials: "same-origin" };
   if (methode !== "GET") {
     // Jede ändernde Anfrage bekommt den CSRF-Header, auch ohne Body.
     init.headers = {};
     if (zustand.session) init.headers["X-CSRF-Token"] = zustand.session.csrf;
+    if (datei) {
+      init.headers["Content-Type"] = "application/octet-stream";
+      init.body = datei;
+    }
     if (body !== null) {
       init.headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(body);
@@ -340,14 +504,14 @@ async function api(pfad, { methode = "GET", body = null } = {}) {
     res = await fetch(pfad, init);
   } catch {
     setOnline(false);
-    throw new ApiError(0, "Server ist nicht erreichbar.");
+    throw new ApiError(0, tr("Server is unreachable."));
   }
   setOnline(true);
   // Sitzung abgelaufen oder Gerät widerrufen → zurück zur Anmeldung.
   if (res.status === 401 && zustand.session) {
     zustand.session = null;
     zeigeAuth("login");
-    throw new ApiError(401, "Sitzung abgelaufen. Bitte neu anmelden.");
+    throw new ApiError(401, tr("Session expired. Please sign in again."));
   }
   if (res.status === 204) return null;
   const text = await res.text();
@@ -356,7 +520,7 @@ async function api(pfad, { methode = "GET", body = null } = {}) {
     try { daten = JSON.parse(text); } catch { daten = null; }
   }
   if (!res.ok) {
-    const meldung = daten && typeof daten.error === "string" ? daten.error : `Anfrage fehlgeschlagen (${res.status}).`;
+    const meldung = daten && typeof daten.error === "string" ? tr(daten.error) : tr("Request failed ({0}).", res.status);
     throw new ApiError(res.status, meldung);
   }
   return daten;
@@ -368,6 +532,7 @@ async function api(pfad, { methode = "GET", body = null } = {}) {
 async function neuLaden() {
   const antwort = await api("/api/v1/sync?since=0");
   datasetAusRecords(antwort.changes || []);
+  await setzeRegion(zustand.dataset.einstellungen, zustand.dataset.leer);
 }
 
 /**
@@ -407,7 +572,7 @@ function pauseMillis(s, jetzt) {
 /** Pausen als Text wie Format.breaks: "12:00–12:30, 16:00–16:15" bzw. "30 min". */
 function pausenText(s) {
   return (s.breaks || []).map((b) => {
-    if (b.minutes != null) return `${b.minutes} min${b.auto ? " (automatisch)" : ""}`;
+    if (b.minutes != null) return `${b.minutes} min${b.auto ? ` (${tr("automatic")})` : ""}`;
     if (b.start != null && b.end != null) return `${formatZeit(b.start)}–${formatZeit(b.end)}`;
     if (b.start != null) return `${formatZeit(b.start)}–…`;
     return "";
@@ -434,29 +599,29 @@ function arbitMinuten(s, jetzt = Date.now()) {
  * Gibt eine deutsche Fehlermeldung zurück oder null.
  */
 function pruefSchicht(schicht, andere, jetzt) {
-  if (schicht.end != null && schicht.end <= schicht.start) return "Das Ende liegt vor dem Beginn.";
+  if (schicht.end != null && schicht.end <= schicht.start) return tr("The end is before the start.");
   if (schicht.end != null && schicht.end - schicht.start > 24 * 60 * 60 * 1000) {
-    return "Eine Schicht kann höchstens 24 Stunden dauern.";
+    return tr("A shift can last at most 24 hours.");
   }
-  if (schicht.end != null && schicht.end - schicht.start < 60000) return "Eine Schicht muss mindestens 1 Minute dauern.";
-  if (schicht.start > jetzt + 60000) return "Die Schicht beginnt in der Zukunft.";
+  if (schicht.end != null && schicht.end - schicht.start < 60000) return tr("A shift must last at least 1 minute.");
+  if (schicht.start > jetzt + 60000) return tr("The shift starts in the future.");
   const gesamt = (schicht.end ?? jetzt) - schicht.start;
-  if (pauseMillis(schicht, jetzt) > gesamt) return "Die Pausen sind länger als die Schicht.";
+  if (pauseMillis(schicht, jetzt) > gesamt) return tr("The breaks are longer than the shift.");
   const mitZeit = (schicht.breaks || []).filter((b) => b.start != null).sort((a, b) => a.start - b.start);
   for (const b of mitZeit) {
-    if (b.end != null && b.end <= b.start) return `Eine Pause endet vor ihrem Beginn (${formatZeit(b.start)}).`;
+    if (b.end != null && b.end <= b.start) return tr("A break ends before it begins ({0}).", formatZeit(b.start));
     if (b.start < schicht.start || (b.end ?? b.start) > (schicht.end ?? jetzt)) {
-      return `Die Pause um ${formatZeit(b.start)} liegt nicht innerhalb der Schicht.`;
+      return tr("The break at {0} is not within the shift.", formatZeit(b.start));
     }
   }
   for (let i = 1; i < mitZeit.length; i++) {
-    if ((mitZeit[i - 1].end ?? jetzt) > mitZeit[i].start) return `Pausen überschneiden sich (${formatZeit(mitZeit[i].start)}).`;
+    if ((mitZeit[i - 1].end ?? jetzt) > mitZeit[i].start) return tr("Breaks overlap ({0}).", formatZeit(mitZeit[i].start));
   }
   const rest = andere.filter((o) => o.id !== schicht.id);
-  if (schicht.end == null && rest.some((o) => o.end == null)) return "Es läuft schon eine Schicht.";
+  if (schicht.end == null && rest.some((o) => o.end == null)) return tr("A shift is already running.");
   const sEnde = schicht.end ?? jetzt;
   const kollision = rest.find((o) => schicht.start < (o.end ?? jetzt) && o.start < sEnde);
-  if (kollision) return `Überschneidet sich mit der Schicht am ${formatDateTime(kollision.start)}.`;
+  if (kollision) return tr("Overlaps with the shift on {0}.", formatDateTime(kollision.start));
   return null;
 }
 
@@ -470,9 +635,9 @@ function seitenkopf(titel, navigator) {
 /** Runde Pfeilknöpfe um einen Titel (Monat oder Jahr wechseln). */
 function umnavigator(titel, onZurueck, onWeiter) {
   return h("div", { class: "umnavigator" },
-    h("button", { class: "pfeil", type: "button", "aria-label": "Zurück", onclick: onZurueck }, "‹"),
+    h("button", { class: "pfeil", type: "button", "aria-label": tr("Back"), onclick: onZurueck }, "‹"),
     h("span", { class: "titel" }, titel),
-    h("button", { class: "pfeil", type: "button", "aria-label": "Weiter", onclick: onWeiter }, "›"));
+    h("button", { class: "pfeil", type: "button", "aria-label": tr("Next"), onclick: onWeiter }, "›"));
 }
 
 /** Fehlermeldung im Hauptbereich anzeigen. */
@@ -504,7 +669,7 @@ function zeigeAuth(modus) {
     autocomplete: istSetup ? "new-password" : "current-password",
     required: true,
   });
-  const knopf = h("button", { class: "btn", type: "submit" }, istSetup ? "Konto einrichten" : "Anmelden");
+  const knopf = h("button", { class: "btn", type: "submit" }, istSetup ? tr("Set up account") : tr("Sign in"));
 
   const formular = h("form", { onsubmit: async (event) => {
     event.preventDefault();
@@ -517,14 +682,14 @@ function zeigeAuth(modus) {
       else await api("/api/v1/login", { methode: "POST", body: { username: benutzername, password: passwort } });
       await startApp();
     } catch (e) {
-      if (e.status === 401 && !istSetup) leerUndFuell(fehlerBox, "Benutzername oder Passwort ist falsch.");
-      else leerUndFuell(fehlerBox, e.message || "Anmeldung fehlgeschlagen.");
+      if (e.status === 401 && !istSetup) leerUndFuell(fehlerBox, tr("Username or password is incorrect."));
+      else leerUndFuell(fehlerBox, e.message || tr("Sign-in failed."));
       fehlerBox.hidden = false;
       knopf.disabled = false;
     }
   } },
-    feld("Benutzername", feldBenutzer),
-    feld("Passwort", feldPasswort, istSetup ? "Mindestens 10 Zeichen." : null),
+    feld(tr("Username"), feldBenutzer),
+    feld(tr("Password"), feldPasswort, istSetup ? tr("At least 10 characters.") : null),
     fehlerBox,
     knopf);
 
@@ -532,25 +697,121 @@ function zeigeAuth(modus) {
     h("div", { class: "auth" },
       h("div", { class: "auth-karte" },
         h("div", { class: "auth-logo" }, h("img", { class: "marke", src: "logo.svg", alt: "" }), "Zeiterfassung"),
-        h("h1", {}, istSetup ? "Ersteinrichtung" : "Anmelden"),
+        h("h1", {}, istSetup ? tr("Initial setup") : tr("Sign in")),
         h("p", { class: "hint" }, istSetup
-          ? "Lege das einzige Konto dieser Instanz an. Benutzername und Passwort, das Passwort mindestens 10 Zeichen."
-          : "Melde dich mit deinem Konto an."),
+          ? tr("Create the only account on this instance. Username and password, the password at least 10 characters.")
+          : tr("Sign in with your account.")),
         formular)));
+}
+
+/* ==================== Sprache und Land wählen, Einrichtung ==================== */
+
+/** Auswahlliste aus [Wert, Text]-Paaren. */
+function auswahl(paare, wert, onchange) {
+  const el = h("select", { onchange }, paare.map(([k, t]) => h("option", { value: k }, t)));
+  el.value = wert;
+  return el;
+}
+
+/** Karte für Sprache, Land, Region, Währung, Zeitzone und bezahlte Feiertage. */
+function regionKarte(knopfText, danach, beiSprache) {
+  const e = zustand.dataset.einstellungen;
+  const sortiert = (paare) => paare.sort((a, b) => a[1].localeCompare(b[1], gebiet()));
+  const fehlerBox = h("div", { class: "fehler_box", role: "alert", hidden: true });
+  const gebietBox = h("div", {});
+  let feldGebiet = null;
+
+  const waehrungen = [...new Set(Object.values(region.laender).map((l) => l.currency))].sort();
+  let waehrungsName = (c) => c;
+  try {
+    const n = new Intl.DisplayNames([gebiet()], { type: "currency" });
+    waehrungsName = (c) => `${c} · ${n.of(c)}`;
+  } catch { /* nur der Code */ }
+
+  const zeigeGebiete = (land, wert) => {
+    const liste = Object.entries((region.laender[land] || {}).regions || {});
+    feldGebiet = liste.length ? auswahl([["", tr("Whole country")], ...sortiert(liste)], wert) : null;
+    leerUndFuell(gebietBox, feldGebiet ? feld(tr("State or region"), feldGebiet) : null);
+  };
+  const feldSprache = auswahl(Object.entries(SPRACHEN), region.sprache, () => {
+    if (beiSprache) beiSprache({ language: feldSprache.value, country: feldLand.value, region: feldGebiet ? feldGebiet.value : "", currency: feldWaehrung.value });
+  });
+  const feldLand = auswahl([["", "–"], ...sortiert(Object.keys(region.laender).map((c) => [c, landName(c)]))], region.land, () => {
+    zeigeGebiete(feldLand.value, "");
+    const l = region.laender[feldLand.value];
+    if (l) feldWaehrung.value = l.currency;
+  });
+  const feldWaehrung = auswahl(waehrungen.map((c) => [c, waehrungsName(c)]), region.waehrung);
+  const hier = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = e.timeZone || hier;
+  const zonen = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+  const feldZone = auswahl([...new Set([zone, hier, ...zonen])].sort().map((z) => [z, z.replace(/_/g, " ")]), zone);
+  const feldBezahlt = h("input", { type: "checkbox", checked: !!e.holidaysPaidFrom });
+  zeigeGebiete(region.land, region.gebiet);
+
+  return h("div", { class: "karte" },
+    h("h2", {}, tr("Language & country")),
+    h("p", { class: "unter" }, tr("The country sets public holidays, date format and the first day of the week.")),
+    fehlerBox,
+    h("form", { onsubmit: async (event) => {
+      event.preventDefault();
+      fehlerBox.hidden = true;
+      try {
+        if (!feldLand.value) throw new Error(tr("Please choose a country."));
+        await changeSichern("settings", "global", {
+          ...zustand.dataset.einstellungen,
+          id: "global",
+          language: feldSprache.value,
+          country: feldLand.value,
+          region: feldGebiet ? feldGebiet.value : "",
+          currency: feldWaehrung.value,
+          timeZone: feldZone.value,
+          // Ab dem laufenden Monat; abgeschlossene Monate bleiben, wie sie sind.
+          holidaysPaidFrom: feldBezahlt.checked ? (e.holidaysPaidFrom || `${heuteYm()}-01`) : "",
+        });
+        await danach();
+      } catch (fehler) {
+        leerUndFuell(fehlerBox, fehler.message);
+        fehlerBox.hidden = false;
+      }
+    } },
+      h("div", { class: "feld-reihe" }, feld(tr("Language"), feldSprache), feld(tr("Country"), feldLand)),
+      gebietBox,
+      h("div", { class: "feld-reihe" }, feld(tr("Currency"), feldWaehrung), feld(tr("Time zone"), feldZone)),
+      h("div", {}, h("label", { class: "plan_tag" }, feldBezahlt, tr("Public holidays are paid"))),
+      h("p", { class: "unter" }, tr("A holiday on one of your scheduled days then counts like a worked day, from this month on.")),
+      h("div", { class: "knopf_reihe" }, h("button", { class: "btn", type: "submit" }, knopfText))));
+}
+
+/** Nach dem Anlegen des Kontos: erst Sprache und Land, dann die Arbeitszeiten (überspringbar). */
+function zeigeEinrichtung() {
+  const rahmen = (titel, text, ...inhalt) => {
+    leerUndFuell(appRoot, h("main", { class: "einrichtung" },
+      h("div", { class: "auth-logo" }, h("img", { class: "marke", src: "logo.svg", alt: "" }), "Zeiterfassung"),
+      h("h1", {}, titel), h("p", { class: "hint" }, text), inhalt));
+    window.scrollTo(0, 0);
+  };
+  const fertig = () => { location.hash = "#regeln"; zeigeShell(); };
+  rahmen(tr("Welcome"), tr("Where do you work? You can change everything later."),
+    regionKarte(tr("Next"), () => rahmen(tr("When do you usually work?"), tr("This is optional. Reminders and sick or vacation days use these times."),
+      planKarte(fertig),
+      h("button", { class: "btn-weise links", type: "button", onclick: fertig }, tr("Skip"))),
+    // Die Texte wechseln sofort mit der gewählten Sprache.
+    async (wahl) => { await setzeRegion(wahl, true); zeigeEinrichtung(); }));
 }
 
 /* ==================== App-Gerüst ==================== */
 
 const NAVIGATION = [
-  { seite: "heute", titel: "Heute" },
-  { seite: "uebersicht", titel: "Übersicht" },
-  { seite: "kalender", titel: "Kalender" },
-  { seite: "monate", titel: "Monate" },
-  { seite: "konto", titel: "Überstundenkonto" },
-  { seite: "regeln", titel: "Lohn & Regeln" },
-  { seite: "export", titel: "Export" },
-  { seite: "backups", titel: "Backups" },
-  { seite: "einstellungen", titel: "Einstellungen" },
+  { seite: "heute", titel: trKey("Today") },
+  { seite: "uebersicht", titel: trKey("Overview") },
+  { seite: "kalender", titel: trKey("Calendar") },
+  { seite: "monate", titel: trKey("Months") },
+  { seite: "konto", titel: trKey("Overtime account") },
+  { seite: "regeln", titel: trKey("Wage & rules") },
+  { seite: "export", titel: trKey("Export") },
+  { seite: "backups", titel: trKey("Backups") },
+  { seite: "einstellungen", titel: trKey("Settings") },
 ];
 
 /** Globaler Hinweis oben: grün „Alle Daten auf dem Server”, rot bei Fehler. */
@@ -562,13 +823,13 @@ function aktualisiereStatus(fehlerText) {
     leerUndFuell(el, h("span", { class: "punkt", "aria-hidden": "true" }), fehlerText);
   } else {
     el.className = "status";
-    leerUndFuell(el, h("span", { class: "punkt", "aria-hidden": "true" }), "Alle Daten auf dem Server");
+    leerUndFuell(el, h("span", { class: "punkt", "aria-hidden": "true" }), tr("All data on the server"));
   }
 }
 
 function setOnline(ok) {
   zustand.online = ok;
-  if (!ok) aktualisiereStatus("Server antwortet nicht – Änderungen warten.");
+  if (!ok) aktualisiereStatus(tr("Server not responding – changes are pending."));
   else if (document.getElementById("status")) aktualisiereStatus(null);
 }
 
@@ -587,27 +848,28 @@ async function startApp() {
   } catch (e) {
     aktualisiereStatus(e.message);
   }
-  zeigeShell();
+  if (brauchtEinrichtung()) zeigeEinrichtung();
+  else zeigeShell();
 }
 
 /** Das Gerüst: links das Menü, rechts der Inhalt, oben der Statushinweis. */
 function zeigeShell() {
-  const nav = h("nav", { "aria-label": "Hauptnavigation" },
+  const nav = h("nav", { "aria-label": tr("Main navigation") },
     NAVIGATION.map((eintrag) => h("a", {
       href: `#${eintrag.seite}`,
       dataset: { seite: eintrag.seite },
-    }, eintrag.titel)));
+    }, tr(eintrag.titel))));
 
   const abmelden = h("button", {
     class: "btn-weise btn-klein",
     type: "button",
-    "aria-label": "Abmelden",
+    "aria-label": tr("Sign out"),
     onclick: async () => {
       try { await api("/api/v1/logout", { methode: "POST" }); } catch { /* egal: lokal abmelden */ }
       zustand.session = null;
       zeigeAuth("login");
     },
-  }, "Abmelden");
+  }, tr("Sign out"));
 
   const seitenleiste = h("aside", { class: "seitenleiste" },
     h("div", { class: "logo" }, h("img", { class: "marke", src: "logo.svg", alt: "" }), "Zeiterfassung"),
@@ -676,10 +938,10 @@ async function zeigeUebersicht(main, parameter) {
   if (Number.isInteger(jahr) && jahr > 1970 && jahr < 2200) zustand.anfrageJahr = jahr;
 
   leerUndFuell(main,
-    seitenkopf("Übersicht", umnavigator(String(zustand.anfrageJahr),
+    seitenkopf(tr("Overview"), umnavigator(String(zustand.anfrageJahr),
       () => { location.hash = `#uebersicht?jahr=${zustand.anfrageJahr - 1}`; },
       () => { location.hash = `#uebersicht?jahr=${zustand.anfrageJahr + 1}`; })),
-    h("p", { class: "gedaempft" }, "Lade Übersicht …"));
+    h("p", { class: "gedaempft" }, tr("Loading overview …")));
 
   let uebersicht;
   try {
@@ -690,7 +952,7 @@ async function zeigeUebersicht(main, parameter) {
   }
 
   const kinder = [
-    seitenkopf("Übersicht", umnavigator(String(uebersicht.year),
+    seitenkopf(tr("Overview"), umnavigator(String(uebersicht.year),
       () => { location.hash = `#uebersicht?jahr=${uebersicht.year - 1}`; },
       () => { location.hash = `#uebersicht?jahr=${uebersicht.year + 1}`; })),
   ];
@@ -698,27 +960,27 @@ async function zeigeUebersicht(main, parameter) {
   // Warnung, wenn sich Schichten überschneiden (Konflikt aus dem Sync).
   if (uebersicht.overlaps && uebersicht.overlaps.length) {
     kinder.push(h("div", { class: "warn_box", role: "alert" },
-      `${uebersicht.overlaps.length} Schichtpaar(e) überschneiden sich. `,
-      h("a", { href: "#kalender" }, "Im Kalender korrigieren")));
+      tr("Overlapping shifts: {0}.", uebersicht.overlaps.length), " ",
+      h("a", { href: "#kalender" }, tr("Fix in calendar"))));
   }
 
   // Kacheln: aktueller Monat, offen vom Arbeitgeber, Überstundenkonto.
   const cm = uebersicht.currentMonth;
   const kacheln = h("div", { class: "kacheln" },
     h("div", { class: "kachel" },
-      h("small", {}, `${monthName(cm.yearMonth)} bisher`),
+      h("small", {}, tr("{0} so far", monthName(cm.yearMonth))),
       h("b", { class: "tnum" }, `${hm(cm.totalMinutes ?? cm.workedMinutes)} h`),
       h("span", { class: "zusatz" }, cm.capMinutes != null
-        ? `von ${hm(cm.capMinutes)} h auszahlbar`
-        : "noch keine Lohnregel")),
+        ? tr("of {0} h payable", hm(cm.capMinutes))
+        : tr("no wage rule yet"))),
     h("div", { class: "kachel" },
-      h("small", {}, "Offen vom Arbeitgeber"),
+      h("small", {}, tr("Owed by employer")),
       h("b", { class: `tnum ${uebersicht.openCents > 0 ? "warn" : "ok"}` }, euro(uebersicht.openCents)),
-      h("span", { class: "zusatz" }, uebersicht.openCents > 0 ? "zu wenig ausgezahlt" : "nichts offen")),
+      h("span", { class: "zusatz" }, uebersicht.openCents > 0 ? tr("paid too little") : tr("nothing owed"))),
     h("div", { class: "kachel gelb" },
-      h("small", {}, "Überstundenkonto"),
+      h("small", {}, tr("Overtime account")),
       h("b", { class: "tnum" }, signedHm(uebersicht.overtimePreviewMinutes)),
-      h("span", { class: "zusatz" }, `Stand ${signedHm(uebersicht.overtimeBalanceMinutes)} · inkl. laufendem Monat`)));
+      h("span", { class: "zusatz" }, tr("Balance {0} · incl. current month", signedHm(uebersicht.overtimeBalanceMinutes)))));
   kinder.push(kacheln);
 
   kinder.push(balkenChart(uebersicht));
@@ -752,10 +1014,10 @@ function balkenChart(uebersicht) {
     const laeuft = !m.closed;
     Balken.push(h("div", { class: `balken_saeule${laeuft ? " läuft" : ""}` },
       h("div", { class: `balken_stapel${hoeheGelb === 0 ? " einzig" : ""}` },
-        hoeheGelb > 0 ? h("div", { class: "konto", style: `height:${hoeheGelb}px`, title: `${hm(m.toAccountMinutes)} h aufs Konto` }) : null,
-        h("div", { class: "ausgezahlt", style: `height:${hoeheGruen}px`, title: `${hm(m.payableMinutes)} h auszahlbar` }),
+        hoeheGelb > 0 ? h("div", { class: "konto", style: `height:${hoeheGelb}px`, title: tr("{0} h to overtime", hm(m.toAccountMinutes)) }) : null,
+        h("div", { class: "ausgezahlt", style: `height:${hoeheGruen}px`, title: tr("{0} h payable", hm(m.payableMinutes)) }),
       ),
-      h("em", { class: "balken_label" }, MONATE_KURZ[Number(m.yearMonth.split("-")[1]) - 1])));
+      h("em", { class: "balken_label" }, monatKurz(m.yearMonth))));
   }
 
   const grenzlinie = grenze != null
@@ -764,14 +1026,14 @@ function balkenChart(uebersicht) {
     : null;
 
   return h("div", { class: "karte" },
-    h("h2", {}, "Stunden pro Monat"),
-    h("p", { class: "unter" }, "Grün = auszahlbar, Gelb = aufs Überstundenkonto. Der laufende Monat ist halbtransparent."),
-    h("div", { class: "balken_chart", role: "img", "aria-label": `Balkendiagramm der Stunden pro Monat ${uebersicht.year}` },
+    h("h2", {}, tr("Hours per month")),
+    h("p", { class: "unter" }, tr("The lower part is payable, yellow goes to the overtime account. The current month is semi-transparent.")),
+    h("div", { class: "balken_chart", role: "img", "aria-label": tr("Bar chart of hours per month {0}", uebersicht.year) },
       grenzlinie, Balken),
     h("div", { class: "legende" },
-      h("span", {}, h("i", { style: "background:var(--green)" }), "auszahlbar"),
-      h("span", {}, h("i", { style: "background:#E9B949" }), "aufs Konto"),
-      grenze != null ? h("span", {}, "Grenze pro Monat") : null));
+      h("span", {}, h("i", { style: "background:var(--green)" }), tr("Payable")),
+      h("span", {}, h("i", { style: "background:#E9B949" }), tr("to overtime")),
+      grenze != null ? h("span", {}, tr("Limit per month")) : null));
 }
 
 /** Tabelle aller Monate mit Differenz; jede Zeile verlinkt auf die Monatsansicht. */
@@ -783,7 +1045,7 @@ function monatsTabelle(uebersicht) {
       differenzZelle = h("td", { class: "zahl gedaempft" }, "–");
     } else if (differenz < 0) {
       differenzZelle = h("td", { class: "zahl warn" },
-        euro(differenz), m.missingMinutes != null ? ` · ${hm(m.missingMinutes)} h fehlen` : "");
+        euro(differenz), m.missingMinutes != null ? " · " + tr("{0} h short", hm(m.missingMinutes)) : "");
     } else {
       differenzZelle = h("td", { class: "zahl ok" }, `${euro(differenz)} ✓`);
     }
@@ -795,9 +1057,9 @@ function monatsTabelle(uebersicht) {
         ? h("td", { class: "zahl warn tnum" }, euro(m.receivedCents))
         : h("td", { class: "zahl ok tnum" }, `${euro(m.receivedCents)} ✓`);
     } else if (!m.closed) {
-      erhaltenZelle = h("td", { class: "zahl gedaempft" }, "läuft noch");
+      erhaltenZelle = h("td", { class: "zahl gedaempft" }, tr("still running"));
     } else {
-      erhaltenZelle = h("td", { class: "zahl gedaempft" }, "nicht eingetragen");
+      erhaltenZelle = h("td", { class: "zahl gedaempft" }, tr("not entered"));
     }
 
     return h("tr", {},
@@ -813,13 +1075,13 @@ function monatsTabelle(uebersicht) {
   return h("div", { class: "tabelle_wrap" },
     h("table", {},
       h("thead", {}, h("tr", {},
-        h("th", {}, "Monat"),
-        h("th", { class: "zahl" }, "Gearbeitet"),
-        h("th", { class: "zahl" }, "Auszahlbar"),
-        h("th", { class: "zahl" }, "Konto"),
-        h("th", { class: "zahl" }, "Erwartet"),
-        h("th", { class: "zahl" }, "Erhalten"),
-        h("th", { class: "zahl" }, "Differenz"))),
+        h("th", {}, tr("Month")),
+        h("th", { class: "zahl" }, tr("Worked")),
+        h("th", { class: "zahl" }, tr("Payable")),
+        h("th", { class: "zahl" }, tr("Overtime")),
+        h("th", { class: "zahl" }, tr("Expected")),
+        h("th", { class: "zahl" }, tr("Received")),
+        h("th", { class: "zahl" }, tr("Difference")))),
       h("tbody", {}, zeilen)));
 }
 
@@ -848,14 +1110,15 @@ async function zeigeKalender(main, parameter) {
 
   const nachTag = schichtenNachTag(zustand.dataset.schichten);
 
-  // Monatsraster (7 Spalten, Wochenbeginn Montag).
+  // Monatsraster (7 Spalten, Wochenbeginn nach Land).
   const [jahr, monat] = ym.split("-").map(Number);
-  const ersterWochentag = (new Date(jahr, monat - 1, 1).getDay() + 6) % 7; // 0 = Montag
+  const ersterWochentag = (new Date(jahr, monat - 1, 1).getDay() + 6) % 7 + 1; // 1 = Montag
+  const luecke = (ersterWochentag - ersterTag() + 7) % 7;
   const tageImMonat = new Date(jahr, monat, 0).getDate();
   const heute = heuteIso();
 
-  const zellen = WOCHENTAGE.map((t) => h("div", { class: "wochentag" }, t));
-  for (let i = 0; i < ersterWochentag; i++) zellen.push(h("div", { class: "tagzelle leer", "aria-hidden": "true" }));
+  const zellen = wochenfolge().map((t) => h("div", { class: "wochentag" }, wochentagKurz(new Date(2024, 0, t))));
+  for (let i = 0; i < luecke; i++) zellen.push(h("div", { class: "tagzelle leer", "aria-hidden": "true" }));
   for (let day = 1; day <= tageImMonat; day++) {
     const iso = `${ym}-${pad2(day)}`;
     const schichtenDesTages = nachTag.get(iso) || [];
@@ -863,12 +1126,15 @@ async function zeigeKalender(main, parameter) {
     const abwesend = zustand.dataset.abwesenheiten.find((a) => a.date === iso);
     const klassen = ["tagzelle"];
     if (abwesend && schichtenDesTages.length === 0) klassen.push("abwesend");
+    const feiertag = feiertagName(iso);
+    if (feiertag) klassen.push("feiertag");
     if (iso === heute) klassen.push("heute");
     if (iso === tag) klassen.push("ausgewaehlt");
     zellen.push(h("button", {
       type: "button",
       class: klassen.join(" "),
-      "aria-label": `${formatDatum(new Date(jahr, monat - 1, day).getTime())}, ${schichtenDesTages.length} Schicht(en)`,
+      "aria-label": `${formatDatum(new Date(jahr, monat - 1, day).getTime())}, ` + tr("Shifts: {0}", schichtenDesTages.length) + (feiertag ? `, ${feiertag}` : ""),
+      title: feiertag,
       "aria-pressed": iso === tag ? "true" : "false",
       onclick: () => { location.hash = `#kalender?ym=${ym}&tag=${iso}`; },
     },
@@ -884,10 +1150,11 @@ async function zeigeKalender(main, parameter) {
 
   const abwesenheitenDesTages = zustand.dataset.abwesenheiten.filter((a) => a.date === tag);
   const detail = h("div", { class: "karte" },
-    h("h2", {}, `${WOCHENTAGE_TAG[dow]}, ${pad2(dt_)}.${pad2(dm)}.${dj}`),
-    gesamtMinuten > 0 ? h("p", { class: "unter" }, `Gearbeitet: ${hm(gesamtMinuten)} h`) : null,
+    h("h2", {}, tagDatum(tag)),
+    feiertagName(tag) ? h("p", { class: "feiertag_name" }, feiertagName(tag)) : null,
+    gesamtMinuten > 0 ? h("p", { class: "unter" }, tr("Worked: {0} h", hm(gesamtMinuten))) : null,
     schichtenDesTages.length === 0 && abwesenheitenDesTages.length === 0
-      ? h("p", { class: "gedaempft" }, "Keine Schichten an diesem Tag.")
+      ? h("p", { class: "gedaempft" }, tr("No shifts on this day."))
       : h("div", { class: "liste" },
           abwesenheitenDesTages.map((a) => abwesenheitZeile(a)),
           schichtenDesTages.map((s) => schichtZeile(s))),
@@ -895,17 +1162,17 @@ async function zeigeKalender(main, parameter) {
       h("button", {
         class: "btn",
         type: "button",
-        "aria-label": "Schicht nachtragen",
+        "aria-label": tr("Add shift"),
         onclick: () => openShiftDialog(null, tag),
-      }, "Schicht nachtragen"),
+      }, tr("Add shift")),
       h("button", {
         class: "btn btn-weise",
         type: "button",
         onclick: () => abwesenheitDialog(tag, "VACATION"),
-      }, "Krank oder Urlaub")));
+      }, tr("Sick or vacation"))));
 
   leerUndFuell(main,
-    seitenkopf("Kalender", umnavigator(monthName(ym),
+    seitenkopf(tr("Calendar"), umnavigator(monthName(ym),
       () => { location.hash = `#kalender?ym=${ymVerschiebe(ym, -1)}&tag=${heuteIso()}`; },
       () => { location.hash = `#kalender?ym=${ymVerschiebe(ym, 1)}&tag=${heuteIso()}`; })),
     h("div", { class: "karte" }, h("div", { class: "kalender_raster" }, zellen)),
@@ -915,15 +1182,15 @@ async function zeigeKalender(main, parameter) {
 /** Eine Schicht als Listenzeile mit Bearbeiten, Löschen und Verlauf. */
 function schichtZeile(s) {
   const erfassungChip = s.origin === "MANUAL"
-    ? h("span", { class: "chip gelb" }, "nachgetragen")
-    : h("span", { class: "chip" }, "gestempelt");
+    ? h("span", { class: "chip gelb" }, tr("added later"))
+    : h("span", { class: "chip" }, tr("clocked live"));
   const pausen = pauseMinuten(s);
 
   const VerlaufBox = h("div", { class: "verlauf", hidden: true });
   const verlaufKnopf = h("button", {
     class: "btn-weise btn-klein",
     type: "button",
-    "aria-label": `Verlauf der Schicht vom ${formatDateTime(s.start)} zeigen`,
+    "aria-label": tr("Show history of the shift from {0}", formatDateTime(s.start)),
     onclick: async () => {
       if (!VerlaufBox.hidden) { VerlaufBox.hidden = true; return; }
       VerlaufBox.hidden = false;
@@ -931,43 +1198,43 @@ function schichtZeile(s) {
         const eintraege = await api(`/api/v1/history/shift/${encodeURIComponent(s.id)}`);
         leerUndFuell(VerlaufBox,
           eintraege.length === 0
-            ? [h("div", {}, "Noch keine Änderungen.")]
+            ? [h("div", {}, tr("No changes yet."))]
             : eintraege.map((e) => h("div", {},
-                `${formatDateTime(e.receivedAt)} · ${e.deleted ? "gelöscht" : "geändert"}` +
-                (e.device ? ` · Gerät ${e.device}` : "") +
+                `${formatDateTime(e.receivedAt)} · ${e.deleted ? tr("deleted") : tr("changed")}` +
+                (e.device ? " · " + tr("Device {0}", e.device) : "") +
                 (e.data && e.data.start != null
-                  ? ` · ${formatDateTime(e.data.start)} – ${e.data.end != null ? formatDateTime(e.data.end) : "läuft"}`
+                  ? ` · ${formatDateTime(e.data.start)} – ${e.data.end != null ? formatDateTime(e.data.end) : tr("running")}`
                   : ""))));
       } catch (e) {
-        leerUndFuell(VerlaufBox, `Verlauf konnte nicht geladen werden: ${e.message}`);
+        leerUndFuell(VerlaufBox, tr("History could not be loaded: {0}", e.message));
       }
     },
-  }, "Verlauf");
+  }, tr("History"));
 
   return h("div", { class: "liste_zeile" },
     h("div", {},
       h("div", { class: "zeile_haupt" },
-        `${formatZeit(s.start)} – ${s.end != null ? formatZeit(s.end) : "läuft"} · ${hm(arbitMinuten(s))} h`,
+        `${formatZeit(s.start)} – ${s.end != null ? formatZeit(s.end) : tr("running")} · ${hm(arbitMinuten(s))} h`,
         erfassungChip),
       h("div", { class: "zeile_neben" },
-        pausen > 0 ? `Pause ${pausenText(s)}` + (s.note ? " · " : "") : "ohne Pause" + (s.note ? " · " : ""),
+        pausen > 0 ? tr("Break {0}", pausenText(s)) + (s.note ? " · " : "") : tr("without break") + (s.note ? " · " : ""),
         s.note || "",
-        s.editedAt != null ? (s.note || pausen > 0 ? " · " : "") + `geändert am ${formatDateTime(s.editedAt)}` : ""),
+        s.editedAt != null ? (s.note || pausen > 0 ? " · " : "") + tr("changed on {0}", formatDateTime(s.editedAt)) : ""),
       VerlaufBox),
     h("div", { class: "aktionen" },
       verlaufKnopf,
       h("button", {
         class: "btn-weise btn-klein",
         type: "button",
-        "aria-label": `Schicht vom ${formatDatum(s.start)} bearbeiten`,
+        "aria-label": tr("Edit shift from {0}", formatDatum(s.start)),
         onclick: () => openShiftDialog(s, null),
-      }, "Bearbeiten"),
+      }, tr("Edit")),
       h("button", {
         class: "btn-gefahr btn-klein",
         type: "button",
-        "aria-label": `Schicht vom ${formatDatum(s.start)} löschen`,
+        "aria-label": tr("Delete shift from {0}", formatDatum(s.start)),
         onclick: async () => {
-          if (!confirm(`Schicht vom ${formatDatum(s.start)} (${formatZeit(s.start)} – ${s.end != null ? formatZeit(s.end) : "läuft"}) wirklich löschen?`)) return;
+          if (!confirm(tr("Really delete the shift from {0} ({1} – {2})?", formatDatum(s.start), formatZeit(s.start), s.end != null ? formatZeit(s.end) : tr("running")))) return;
           try {
             await changeSichern("shift", s.id, null, true);
             zeigeRoute();
@@ -975,7 +1242,7 @@ function schichtZeile(s) {
             alert(e.message);
           }
         },
-      }, "Löschen")));
+      }, tr("Delete"))));
 }
 
 /**
@@ -996,15 +1263,15 @@ function openShiftDialog(schicht, defaultDateIso) {
   const pausenListe = h("div", { class: "pausen_liste" });
   const pausenZeilen = [];
   function pauseZeile(von, bis) {
-    const feldVon = h("input", { type: "time", value: von || "", "aria-label": "Pause von" });
-    const feldBis = h("input", { type: "time", value: bis || "", "aria-label": "Pause bis" });
+    const feldVon = h("input", { type: "time", value: von || "", "aria-label": tr("Break from") });
+    const feldBis = h("input", { type: "time", value: bis || "", "aria-label": tr("Break to") });
     const eintrag = { feldVon, feldBis };
     const zeile = h("div", { class: "pause_zeile" },
-      feldVon, h("span", { class: "pause_strich" }, "bis"), feldBis,
+      feldVon, h("span", { class: "pause_strich" }, tr("to")), feldBis,
       h("button", {
-        class: "btn-weise btn-klein", type: "button", "aria-label": "Pause entfernen",
+        class: "btn-weise btn-klein", type: "button", "aria-label": tr("Remove break"),
         onclick: () => { zeile.remove(); pausenZeilen.splice(pausenZeilen.indexOf(eintrag), 1); },
-      }, "Entfernen"));
+      }, tr("Remove")));
     pausenZeilen.push(eintrag);
     pausenListe.appendChild(zeile);
   }
@@ -1016,37 +1283,37 @@ function openShiftDialog(schicht, defaultDateIso) {
   const feldOhneZeit = h("input", { type: "number", min: "0", step: "5", value: pauseOhneZeitAlt > 0 ? String(pauseOhneZeitAlt) : "" });
   const feldNotiz = h("textarea", { rows: "2" }, schicht ? schicht.note || "" : "");
 
-  const dialog = h("dialog", { "aria-label": istNeu ? "Schicht nachtragen" : "Schicht bearbeiten" },
-    h("h2", {}, istNeu ? "Schicht nachtragen" : "Schicht bearbeiten"),
+  const dialog = h("dialog", { "aria-label": istNeu ? tr("Add shift") : tr("Edit shift") },
+    h("h2", {}, istNeu ? tr("Add shift") : tr("Edit shift")),
     fehlerBox,
     // Der Formumschluss macht den „Speichern”-Knopf wirksam; das submit-Event
     // bubbelt bis zum Dialog, wo der Handler unten hängt.
     h("form", {},
       h("div", { class: "feld-reihe" },
-        feld("Datum", feldDatum),
-        feld("Beginn", feldBeginn),
-        feld("Ende", feldEnde)),
+        feld(tr("Date"), feldDatum),
+        feld(tr("Start"), feldBeginn),
+        feld(tr("End"), feldEnde)),
       h("div", { class: "feld" },
-        h("label", {}, "Pausen"),
+        h("label", {}, tr("Breaks")),
         pausenListe,
-        h("button", { class: "btn-weise btn-klein", type: "button", onclick: () => pauseZeile("", "") }, "+ Pause hinzufügen"),
-        h("span", { class: "hinweis" }, "Mit Uhrzeit, damit die Pause im Monatsbericht nachweisbar ist." +
+        h("button", { class: "btn-weise btn-klein", type: "button", onclick: () => pauseZeile("", "") }, tr("+ Add break")),
+        h("span", { class: "hinweis" }, tr("Use clock times so the break is verifiable in the monthly report.") +
           (istNeu && (zustand.dataset.einstellungen.autoBreakMinutes || 0) > 0
-            ? ` Ohne Pause werden automatisch ${zustand.dataset.einstellungen.autoBreakMinutes} min abgezogen.` : ""))),
+            ? " " + tr("Without a break, {0} min are deducted automatically.", zustand.dataset.einstellungen.autoBreakMinutes) : ""))),
       pauseOhneZeitAlt > 0
-        ? feld("Pause ohne Uhrzeit (Minuten)", feldOhneZeit, "Von einem älteren Eintrag. Leeren, wenn du die Pause oben mit Uhrzeit einträgst.")
+        ? feld(tr("Break without time (minutes)"), feldOhneZeit, tr("From an older entry. Clear it if you enter the break above with start and end."))
         : "",
-      feld("Notiz", feldNotiz, "Optional, z. B. „Einkauf“ oder „Vertretung“."),
+      feld(tr("Note"), feldNotiz, tr("Optional, e.g. “shopping” or “covering for someone”.")),
       h("div", { class: "dialog_knoepfe" },
-        h("button", { class: "btn-weise", type: "button", onclick: () => dialog.close() }, "Abbrechen"),
-        h("button", { class: "btn", type: "submit" }, istNeu ? "Schicht speichern" : "Änderungen speichern"))));
+        h("button", { class: "btn-weise", type: "button", onclick: () => dialog.close() }, tr("Cancel")),
+        h("button", { class: "btn", type: "submit" }, istNeu ? tr("Save shift") : tr("Save changes")))));
 
   dialog.addEventListener("submit", async (event) => {
     event.preventDefault();
     const start = epochVonFeldern(feldDatum.value, feldBeginn.value);
     let ende = epochVonFeldern(feldDatum.value, feldEnde.value);
     if (start == null || ende == null) {
-      leerUndFuell(fehlerBox, "Bitte Datum, Beginn und Ende angeben.");
+      leerUndFuell(fehlerBox, tr("Please enter date, start, and end."));
       fehlerBox.hidden = false;
       return;
     }
@@ -1063,7 +1330,7 @@ function openShiftDialog(schicht, defaultDateIso) {
       const von = zeitPunkt(z.feldVon.value);
       const bis = zeitPunkt(z.feldBis.value);
       if (von == null || bis == null) {
-        leerUndFuell(fehlerBox, `Pause ${i + 1}: bitte Anfang und Ende angeben.`);
+        leerUndFuell(fehlerBox, tr("Break {0}: please enter start and end.", i + 1));
         fehlerBox.hidden = false;
         return;
       }
@@ -1071,7 +1338,7 @@ function openShiftDialog(schicht, defaultDateIso) {
     }
     const ohneZeit = Number(feldOhneZeit.value || 0);
     if (!Number.isInteger(ohneZeit) || ohneZeit < 0) {
-      leerUndFuell(fehlerBox, "Bitte die Pause ohne Uhrzeit als ganze Zahl von Minuten angeben.");
+      leerUndFuell(fehlerBox, tr("Please enter the break without clock times as a whole number of minutes."));
       fehlerBox.hidden = false;
       return;
     }
@@ -1149,55 +1416,56 @@ async function zeigeMonate(main, parameter) {
   let differenzZeile;
   if (s.differenceCents != null) {
     differenzZeile = s.differenceCents < 0
-      ? h("div", { class: "zeile warn" }, h("span", {}, "Differenz"),
-          h("b", { class: "tnum" }, euro(s.differenceCents) + (s.missingMinutes != null ? ` · ${hm(s.missingMinutes)} h fehlen` : "")))
-      : h("div", { class: "zeile ok" }, h("span", {}, "Differenz"), h("b", { class: "tnum" }, `${euro(s.differenceCents)} ✓`));
+      ? h("div", { class: "zeile warn" }, h("span", {}, tr("Difference")),
+          h("b", { class: "tnum" }, euro(s.differenceCents) + (s.missingMinutes != null ? " · " + tr("{0} h short", hm(s.missingMinutes)) : "")))
+      : h("div", { class: "zeile ok" }, h("span", {}, tr("Difference")), h("b", { class: "tnum" }, `${euro(s.differenceCents)} ✓`));
   } else if (!s.closed) {
-    differenzZeile = h("div", { class: "zeile gedaempft" }, h("span", {}, "Differenz"), h("b", {}, "läuft noch"));
+    differenzZeile = h("div", { class: "zeile gedaempft" }, h("span", {}, tr("Difference")), h("b", {}, tr("still running")));
   } else {
-    differenzZeile = h("div", { class: "zeile gedaempft" }, h("span", {}, "Differenz"), h("b", {}, s.receivedCents != null ? "–" : "noch nicht eingetragen"));
+    differenzZeile = h("div", { class: "zeile gedaempft" }, h("span", {}, tr("Difference")), h("b", {}, s.receivedCents != null ? "–" : tr("not entered yet")));
   }
 
   const zusammenfassung = h("div", { class: "karte karte-gruen" },
-    h("div", { class: "zeile" }, h("span", {}, "Gearbeitet"), h("b", { class: "tnum" }, `${hm(s.workedMinutes)} h`)),
+    h("div", { class: "zeile" }, h("span", {}, tr("Worked")), h("b", { class: "tnum" }, `${hm(s.workedMinutes)} h`)),
     s.absenceMinutes > 0
       ? h("div", { class: "zeile" },
-          h("span", {}, [s.sickDays ? `${s.sickDays} ${s.sickDays === 1 ? "Tag" : "Tage"} krank` : null,
-            s.vacationDays ? `${s.vacationDays} ${s.vacationDays === 1 ? "Tag" : "Tage"} Urlaub` : null].filter(Boolean).join(", ")),
+          h("span", {}, [s.sickDays ? tr("Sick days: {0}", s.sickDays) : null,
+            s.vacationDays ? tr("Vacation days: {0}", s.vacationDays) : null,
+            s.holidayDays ? tr("Holidays: {0}", s.holidayDays) : null].filter(Boolean).join(", ")),
           h("b", { class: "tnum" }, `${hm(s.absenceMinutes)} h`))
       : null,
-    s.absenceMinutes > 0 ? h("div", { class: "zeile" }, h("span", {}, "Zusammen"), h("b", { class: "tnum" }, `${hm(gesamt)} h`)) : null,
-    h("div", { class: "geteilt", role: "img", "aria-label": `${hm(s.payableMinutes)} h auszahlbar, ${hm(s.toAccountMinutes)} h aufs Konto` },
+    s.absenceMinutes > 0 ? h("div", { class: "zeile" }, h("span", {}, tr("Total")), h("b", { class: "tnum" }, `${hm(gesamt)} h`)) : null,
+    h("div", { class: "geteilt", role: "img", "aria-label": tr("{0} h payable, {1} h to overtime", hm(s.payableMinutes), hm(s.toAccountMinutes)) },
       h("div", { class: "gruen", style: `width:${gesamt > 0 ? gruenAnteil : 0}%` }),
       h("div", { class: "gelb", style: gesamt > 0 ? "" : "display:none" }),
       grenzeSetzbar ? h("div", { class: "grenze", style: `left:${(s.capMinutes / gesamt) * 100}%` }) : null),
     h("div", { class: "legende" },
-      h("span", {}, h("i", { style: "background:var(--green)" }), `${hm(s.payableMinutes)} h auszahlbar`),
-      s.toAccountMinutes > 0 ? h("span", {}, h("i", { style: "background:#E9B949" }), `+${hm(s.toAccountMinutes)} h aufs Konto`) : null,
-      s.capMinutes != null ? h("span", {}, `Grenze ${hm(s.capMinutes)} h`) : null),
-    h("div", { class: "zeile" }, h("span", {}, "Zu erwarten"),
-      h("b", { class: "tnum" }, s.expectedCents != null ? euro(s.expectedCents) : "keine Lohnregel")),
+      h("span", {}, h("i", { style: "background:var(--green)" }), tr("{0} h payable", hm(s.payableMinutes))),
+      s.toAccountMinutes > 0 ? h("span", {}, h("i", { style: "background:#E9B949" }), tr("+{0} h to overtime", hm(s.toAccountMinutes))) : null,
+      s.capMinutes != null ? h("span", {}, tr("Limit {0} h", hm(s.capMinutes))) : null),
+    h("div", { class: "zeile" }, h("span", {}, tr("Expected")),
+      h("b", { class: "tnum" }, s.expectedCents != null ? euro(s.expectedCents) : tr("no wage rule"))),
     differenzZeile);
 
   // Formular „Ausgezahlt”: Betrag in €, Datum, Notiz → Sync-Record "payment".
   const fehlerBox = h("div", { class: "fehler_box", role: "alert", hidden: true });
-  const feldBetrag = h("input", { type: "text", inputmode: "decimal", placeholder: "497,00", required: true,
+  const feldBetrag = h("input", { type: "text", inputmode: "decimal", placeholder: euroEingabe(49700), required: true,
     value: s.receivedCents != null ? euroEingabe(s.receivedCents) : "" });
   const feldDatum = h("input", { type: "date", value: s.receivedDate || heuteIso() });
-  const feldNotiz = h("input", { type: "text", value: s.paymentNote || "", placeholder: "z. B. Abrechnung 12." });
+  const feldNotiz = h("input", { type: "text", value: s.paymentNote || "", placeholder: tr("e.g. payslip 12") });
   const hatZahlung = s.receivedCents != null;
 
   const auszahlung = h("div", { class: "karte" },
-    h("h2", {}, "Ausgezahlt"),
+    h("h2", {}, tr("Paid out")),
     hatZahlung
-      ? h("p", { class: "unter" }, `Laut Abrechnung: ${euro(s.receivedCents)}${s.receivedDate ? ` am ${s.receivedDate.split("-").reverse().join(".")}` : ""}${s.paymentNote ? ` · ${s.paymentNote}` : ""}`)
+      ? h("p", { class: "unter" }, (s.receivedDate ? tr("According to payslip: {0} on {1}", euro(s.receivedCents), isoDatum(s.receivedDate)) : tr("According to payslip: {0}", euro(s.receivedCents))) + (s.paymentNote ? " · " + s.paymentNote : ""))
       : null,
     fehlerBox,
     h("form", { onsubmit: async (event) => {
       event.preventDefault();
       const cents = parseEuro(feldBetrag.value);
       if (cents == null) {
-        leerUndFuell(fehlerBox, "Bitte einen gültigen Betrag eingeben, z. B. „497,00“.");
+        leerUndFuell(fehlerBox, tr("Please enter a valid amount, e.g. “497.00”."));
         fehlerBox.hidden = false;
         return;
       }
@@ -1216,16 +1484,16 @@ async function zeigeMonate(main, parameter) {
       }
     } },
       h("div", { class: "feld-reihe" },
-        feld("Betrag (€)", feldBetrag),
-        feld("Datum", feldDatum),
-        feld("Notiz", feldNotiz)),
-      h("button", { class: "btn", type: "submit" }, hatZahlung ? "Auszahlung aktualisieren" : "Auszahlung eintragen")));
+        feld(tr("Amount ({0})", waehrungszeichen()), feldBetrag),
+        feld(tr("Date"), feldDatum),
+        feld(tr("Note"), feldNotiz)),
+      h("button", { class: "btn", type: "submit" }, hatZahlung ? tr("Update payment") : tr("Add payment"))));
 
   // Die Schichten des Monats als Liste.
   const schichtListe = h("div", { class: "karte" },
-    h("h2", {}, `Schichten (${schichten.length})`),
+    h("h2", {}, tr("Shifts ({0})", schichten.length)),
     schichten.length === 0
-      ? h("p", { class: "gedaempft" }, "In diesem Monat gibt es noch keine Schichten.")
+      ? h("p", { class: "gedaempft" }, tr("There are no shifts in this month yet."))
       : h("div", { class: "liste" }, schichten.map((sch) => {
           const d = new Date(sch.start);
           const pausen = pauseMinuten(sch);
@@ -1233,21 +1501,21 @@ async function zeigeMonate(main, parameter) {
           return h("div", { class: "liste_zeile" },
             h("div", {},
               h("div", { class: "zeile_haupt" },
-                `${WOCHENTAGE_TAG[d.getDay()]} ${pad2(d.getDate())}.`,
-                sch.origin === "MANUAL" ? h("span", { class: "chip gelb" }, "nachgetragen") : h("span", { class: "chip" }, "gestempelt")),
+                `${wochentagKurz(d)} ${d.getDate()}`,
+                sch.origin === "MANUAL" ? h("span", { class: "chip gelb" }, tr("added later")) : h("span", { class: "chip" }, tr("clocked live"))),
               h("div", { class: "zeile_neben" },
                 sch.note || "",
-                sch.editedAt != null ? `${sch.note ? " · " : ""}geändert am ${formatDateTime(sch.editedAt)}` : "",
+                sch.editedAt != null ? (sch.note ? " · " : "") + tr("changed on {0}", formatDateTime(sch.editedAt)) : "",
                 // Live gestempelte Schichten haben schon durch Pause/Ausstempeln mehrere Fassungen;
                 // als „geändert“ zählt nur editedAt (siehe oben). Der Verlauf ist über die Schicht abrufbar.
                 "")),
             h("div", { class: "zeile_neben tnum", style: "text-align:right" },
-              h("div", { class: "zeile_haupt" }, `${formatZeit(sch.start)} – ${sch.end != null ? formatZeit(sch.end) : "läuft"} · ${hm(arbitMinuten(sch))} h`),
-              pausen > 0 ? `Pause ${pausenText(sch)}` : "ohne Pause"));
+              h("div", { class: "zeile_haupt" }, `${formatZeit(sch.start)} – ${sch.end != null ? formatZeit(sch.end) : tr("running")} · ${hm(arbitMinuten(sch))} h`),
+              pausen > 0 ? tr("Break {0}", pausenText(sch)) : tr("without break")));
         })));
 
   leerUndFuell(main,
-    seitenkopf("Monate", umnavigator(monthName(ym),
+    seitenkopf(tr("Months"), umnavigator(monthName(ym),
       () => { location.hash = `#monate?ym=${ymVerschiebe(ym, -1)}`; },
       () => { location.hash = `#monate?ym=${ymVerschiebe(ym, 1)}`; })),
     zusammenfassung,
@@ -1294,13 +1562,13 @@ async function zeigeKonto(main, parameter) {
       bewegungen.push({
         date: `${ym}-${pad2(new Date(j, mo, 0).getDate())}`,
         minutes: m.toAccountMinutes,
-        label: `Monat ${monthName(ym)}`,
+        label: monthName(ym),
         adjustmentId: null,
       });
     }
   }
   for (const b of zustand.dataset.buchungen) {
-    bewegungen.push({ date: b.date, minutes: b.minutes, label: b.note || "Buchung", adjustmentId: b.id });
+    bewegungen.push({ date: b.date, minutes: b.minutes, label: b.note || tr("Entry"), adjustmentId: b.id });
   }
   bewegungen.sort((a, b) => a.date.localeCompare(b.date));
 
@@ -1311,28 +1579,28 @@ async function zeigeKonto(main, parameter) {
       h("div", {},
         h("div", { class: "zeile_haupt" },
           b.label,
-          b.adjustmentId ? h("span", { class: "chip" }, "Buchung") : null),
-        h("div", { class: "zeile_neben tnum" }, b.date.split("-").reverse().join("."))),
+          b.adjustmentId ? h("span", { class: "chip" }, tr("Entry")) : null),
+        h("div", { class: "zeile_neben tnum" }, isoDatum(b.date))),
       h("div", { style: "text-align:right" },
         h("div", { class: `zeile_haupt tnum ${b.minutes > 0 ? "ok" : b.minutes < 0 ? "warn" : ""}` }, signedHm(b.minutes)),
-        h("div", { class: "zeile_neben tnum" }, `Saldo ${signedHm(saldo)}`)));
+        h("div", { class: "zeile_neben tnum" }, tr("Balance {0}", signedHm(saldo)))));
   });
 
   // Formular „Buchung”: Datum, Stunden mit +/−, Notiz → Typ "adjustment".
   const fehlerBox = h("div", { class: "fehler_box", role: "alert", hidden: true });
   const feldDatum = h("input", { type: "date", value: heuteIso(), required: true });
-  const feldStunden = h("input", { type: "text", inputmode: "decimal", placeholder: 'z. B. "7:30" oder "−2,5"', required: true });
-  const feldNotiz = h("input", { type: "text", placeholder: 'z. B. "−7 h extra ausgezahlt"', value: "" });
+  const feldStunden = h("input", { type: "text", inputmode: "decimal", placeholder: tr("e.g. “7:30” or “−2.5”"), required: true });
+  const feldNotiz = h("input", { type: "text", placeholder: tr("e.g. “−7 h extra paid out”"), value: "" });
 
   const buchungsFormular = h("div", { class: "karte" },
-    h("h2", {}, "Buchung"),
-    h("p", { class: "unter" }, "Positive Stunden kommen aufs Konto, negative gehen davon ab."),
+    h("h2", {}, tr("Entry")),
+    h("p", { class: "unter" }, tr("Positive hours are added to the account, negative hours are taken off.")),
     fehlerBox,
     h("form", { onsubmit: async (event) => {
       event.preventDefault();
       const minuten = parseStunden(feldStunden.value);
       if (minuten == null || minuten === 0) {
-        leerUndFuell(fehlerBox, "Bitte Stunden angeben, z. B. „7:30“, „2,5“ oder „−2,5“.");
+        leerUndFuell(fehlerBox, tr("Please enter hours, e.g. “7:30”, “2.5” or “−2.5”."));
         fehlerBox.hidden = false;
         return;
       }
@@ -1351,21 +1619,21 @@ async function zeigeKonto(main, parameter) {
       }
     } },
       h("div", { class: "feld-reihe" },
-        feld("Datum", feldDatum),
-        feld("Stunden (+/−)", feldStunden),
-        feld("Notiz", feldNotiz)),
-      h("button", { class: "btn", type: "submit" }, "Buchung speichern")));
+        feld(tr("Date"), feldDatum),
+        feld(tr("Hours (+/−)"), feldStunden),
+        feld(tr("Note"), feldNotiz)),
+      h("button", { class: "btn", type: "submit" }, tr("Save entry"))));
 
   leerUndFuell(main,
-    seitenkopf("Überstundenkonto"),
+    seitenkopf(tr("Overtime account")),
     h("div", { class: "karte karte-gelb" },
-      h("h2", {}, "Überstundenkonto"),
+      h("h2", {}, tr("Overtime account")),
       h("b", { class: "tnum gross" }, signedHm(uebersicht.overtimeBalanceMinutes)),
-      h("p", { class: "unter" }, `Vorschau inkl. laufendem Monat: ${signedHm(uebersicht.overtimePreviewMinutes)}`)),
+      h("p", { class: "unter" }, tr("Preview including the current month: {0}", signedHm(uebersicht.overtimePreviewMinutes)))),
     h("div", { class: "karte" },
-      h("h2", {}, "Bewegungen"),
+      h("h2", {}, tr("Account activity")),
       zeilen.length === 0
-        ? h("p", { class: "gedaempft" }, "Noch keine Bewegungen. Stunden über der Monatsgrenze wandern automatisch aufs Konto.")
+        ? h("p", { class: "gedaempft" }, tr("No activity yet. Hours above the monthly limit go to the overtime account automatically."))
         : h("div", { class: "liste" }, zeilen)),
     buchungsFormular);
 }
@@ -1381,24 +1649,24 @@ async function zeigeRegeln(main, parameter) {
     String(r.validFrom) <= heute && (beste == null || String(r.validFrom) > String(beste.validFrom)) ? r : beste, null);
 
   const zeilen = [...loehn].sort((a, b) => String(b.validFrom).localeCompare(String(a.validFrom))).map((r) => {
-    const typText = r.type === "SALARY" ? "Monatsgehalt" : "Stundenlohn";
+    const typText = r.type === "SALARY" ? tr("Monthly salary") : tr("Hourly wage");
     const betragText = r.type === "SALARY"
-      ? `${euro(r.amountCents)} pro Monat`
-      : `${euro(r.amountCents)} pro Stunde`;
+      ? tr("{0} per month", euro(r.amountCents))
+      : tr("{0} per hour", euro(r.amountCents));
     return h("div", { class: "liste_zeile" },
       h("div", {},
         h("div", { class: "zeile_haupt" },
-          `gültig ab ${String(r.validFrom).split("-").reverse().join(".")}`,
+          tr("valid from {0}", isoDatum(r.validFrom)),
           h("span", { class: "chip" }, typText),
-          giltJetzt && r.id === giltJetzt.id ? h("span", { class: "chip gelb" }, "gilt jetzt") : null),
-        h("div", { class: "zeile_neben" }, `${betragText} · Grenze ${hm(r.capMinutes)} h`)),
+          giltJetzt && r.id === giltJetzt.id ? h("span", { class: "chip gelb" }, tr("applies now")) : null),
+        h("div", { class: "zeile_neben" }, tr("{0} · Limit {1} h", betragText, hm(r.capMinutes)))),
       h("div", { class: "aktionen" },
         h("button", {
           class: "btn-gefahr btn-klein",
           type: "button",
-          "aria-label": `Regel gültig ab ${r.validFrom} löschen`,
+          "aria-label": tr("Delete rule valid from {0}", r.validFrom),
           onclick: async () => {
-            if (!confirm(`Lohnregel gültig ab ${String(r.validFrom).split("-").reverse().join(".")} wirklich löschen?`)) return;
+            if (!confirm(tr("Really delete the wage rule valid from {0}?", isoDatum(r.validFrom)))) return;
             try {
               await changeSichern("wage", r.id, null, true);
               zeigeRoute();
@@ -1406,33 +1674,33 @@ async function zeigeRegeln(main, parameter) {
               alert(e.message);
             }
           },
-        }, "Löschen")));
+        }, tr("Delete"))));
   });
 
   // Formular „Neue Regel” → Sync-Record Typ "wage".
   const fehlerBox = h("div", { class: "fehler_box", role: "alert", hidden: true });
   const feldGueltig = h("input", { type: "date", value: `${heuteYm()}-01`, required: true });
   const feldTyp = h("select", {},
-    h("option", { value: "HOURLY" }, "Stundenlohn (€/h)"),
-    h("option", { value: "SALARY" }, "Monatsgehalt (€/Monat)"));
-  const feldBetrag = h("input", { type: "text", inputmode: "decimal", placeholder: "14,20", required: true });
-  const feldGrenze = h("input", { type: "text", inputmode: "decimal", value: "35", required: true });
+    h("option", { value: "HOURLY" }, tr("Hourly wage")),
+    h("option", { value: "SALARY" }, tr("Monthly salary")));
+  const feldBetrag = h("input", { type: "text", inputmode: "decimal", placeholder: euroEingabe(1420), required: true });
+  const feldGrenze = h("input", { type: "text", inputmode: "decimal", value: giltJetzt ? String(giltJetzt.capMinutes / 60) : "160", required: true });
 
   const neuesRegelFormular = h("div", { class: "karte" },
-    h("h2", {}, "Neue Regel"),
-    h("p", { class: "unter" }, "Eine Regel gilt ab ihrem Datum, bis die nächste beginnt. Ältere Monate bleiben dadurch richtig."),
+    h("h2", {}, tr("New rule")),
+    h("p", { class: "unter" }, tr("A rule applies from its date until the next one begins. Older months stay correct.")),
     fehlerBox,
     h("form", { onsubmit: async (event) => {
       event.preventDefault();
       const cents = parseEuro(feldBetrag.value);
       const capMinuten = parseStunden(feldGrenze.value);
       if (cents == null || cents <= 0) {
-        leerUndFuell(fehlerBox, "Bitte einen gültigen Betrag eingeben, z. B. „14,20“.");
+        leerUndFuell(fehlerBox, tr("Please enter a valid amount, e.g. “14.20”."));
         fehlerBox.hidden = false;
         return;
       }
       if (capMinuten == null || capMinuten <= 0) {
-        leerUndFuell(fehlerBox, "Bitte eine gültige Grenze in Stunden angeben, z. B. „35“ oder „37:30“.");
+        leerUndFuell(fehlerBox, tr("Please enter a valid limit in hours, e.g. “35” or “37:30”."));
         fehlerBox.hidden = false;
         return;
       }
@@ -1452,18 +1720,18 @@ async function zeigeRegeln(main, parameter) {
       }
     } },
       h("div", { class: "feld-reihe" },
-        feld("Gültig ab", feldGueltig),
-        feld("Typ", feldTyp),
-        feld("Betrag (€)", feldBetrag, "Bei Stundenlohn der Betrag pro Stunde, bei Monatsgehalt der Betrag pro Monat."),
-        feld("Grenze (h/Monat)", feldGrenze, "Stunden, bis zu denen monatlich ausgezahlt wird.")),
-      h("button", { class: "btn", type: "submit" }, "Regel anlegen")));
+        feld(tr("Valid from"), feldGueltig),
+        feld(tr("Type"), feldTyp),
+        feld(tr("Amount ({0})", waehrungszeichen()), feldBetrag, tr("For hourly wage, the amount per hour; for monthly salary, the amount per month.")),
+        feld(tr("Limit (h/month)"), feldGrenze, tr("Hours paid out per month at most."))),
+      h("button", { class: "btn", type: "submit" }, tr("Create rule"))));
 
   leerUndFuell(main,
-    seitenkopf("Lohn & Regeln"),
+    seitenkopf(tr("Wage & rules")),
     h("div", { class: "karte" },
-      h("h2", {}, `Regeln (${loehn.length})`),
+      h("h2", {}, tr("Rules ({0})", loehn.length)),
       loehn.length === 0
-        ? h("p", { class: "gedaempft" }, "Noch keine Lohnregel hinterlegt. Ohne Regel gibt es keine Grenze und keinen erwarteten Betrag.")
+        ? h("p", { class: "gedaempft" }, tr("No wage rule saved yet. Without a rule there is no limit and no expected amount."))
         : h("div", { class: "liste" }, zeilen)),
     neuesRegelFormular);
 }
@@ -1471,23 +1739,23 @@ async function zeigeRegeln(main, parameter) {
 /* ==================== Seite: Export ==================== */
 
 async function zeigeExport(main, parameter) {
-  const feldMonat = h("input", { type: "month", value: heuteYm(), "aria-label": "Monat für den Export" });
-  const linkPdf = h("a", { class: "btn", href: "#", download: true, "aria-label": "Monatsreport als PDF herunterladen" }, "PDF");
-  const linkCsv = h("a", { class: "btn btn-weise", href: "#", download: true, "aria-label": "Monatsdaten als CSV herunterladen" }, "CSV");
+  const feldMonat = h("input", { type: "month", value: heuteYm(), "aria-label": tr("Month to export") });
+  const linkPdf = h("a", { class: "btn", href: "#", download: true, "aria-label": tr("Download monthly report as PDF") }, "PDF");
+  const linkCsv = h("a", { class: "btn btn-weise", href: "#", download: true, "aria-label": tr("Download monthly data as CSV") }, "CSV");
 
   function aktualisiereMonatsLinks() {
     const ym = feldMonat.value && /^\d{4}-\d{2}$/.test(feldMonat.value) ? feldMonat.value : heuteYm();
     linkPdf.href = `/api/v1/export/${ym}/pdf`;
-    linkPdf.setAttribute("aria-label", `${monthName(ym)} als PDF herunterladen`);
+    linkPdf.setAttribute("aria-label", tr("Download {0} as PDF", monthName(ym)));
     linkCsv.href = `/api/v1/export/${ym}/csv`;
-    linkCsv.setAttribute("aria-label", `${monthName(ym)} als CSV herunterladen`);
+    linkCsv.setAttribute("aria-label", tr("Download {0} as CSV", monthName(ym)));
   }
   feldMonat.addEventListener("change", aktualisiereMonatsLinks);
   aktualisiereMonatsLinks();
 
-  const feldVon = h("input", { type: "date", "aria-label": "Zeitraum von" });
-  const feldBis = h("input", { type: "date", "aria-label": "Zeitraum bis" });
-  const linkZeitraum = h("a", { class: "btn btn-weise", href: "#", download: true, "aria-label": "CSV für den Zeitraum herunterladen" }, "CSV für Zeitraum");
+  const feldVon = h("input", { type: "date", "aria-label": tr("Period from") });
+  const feldBis = h("input", { type: "date", "aria-label": tr("Period to") });
+  const linkZeitraum = h("a", { class: "btn btn-weise", href: "#", download: true, "aria-label": tr("Download CSV for the period") }, tr("CSV for period"));
 
   function aktualisiereZeitraumLink() {
     if (feldVon.value && feldBis.value) {
@@ -1507,18 +1775,18 @@ async function zeigeExport(main, parameter) {
   aktualisiereZeitraumLink();
 
   leerUndFuell(main,
-    seitenkopf("Export"),
+    seitenkopf(tr("Export")),
     h("div", { class: "karte" },
-      h("h2", {}, "Monat exportieren"),
-      feld("Monat", feldMonat),
+      h("h2", {}, tr("Export month")),
+      feld(tr("Month"), feldMonat),
       h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, linkPdf, linkCsv),
       h("p", { class: "unter" },
-        "Das PDF enthält alle Schichten mit Pausen und Notizen, die Monatsrechnung und einen Hinweis auf nachträglich geänderte Einträge (mit Änderungsdatum). Das CSV enthält dieselben Rohdaten zum Weiterrechnen.")),
+        tr("The PDF contains all shifts with breaks and notes, the monthly statement, and a note about entries changed later (with the change date). The CSV contains the same raw data for further calculations."))),
     h("div", { class: "karte" },
-      h("h2", {}, "Zeitraum exportieren"),
-      h("div", { class: "feld-reihe" }, feld("Von", feldVon), feld("Bis", feldBis)),
+      h("h2", {}, tr("Export period")),
+      h("div", { class: "feld-reihe" }, feld(tr("From"), feldVon), feld(tr("To"), feldBis)),
       linkZeitraum,
-      h("p", { class: "unter" }, "Lädt eine CSV-Datei mit allen Schichten im gewählten Zeitraum.")));
+      h("p", { class: "unter" }, tr("Downloads a CSV file with all shifts in the selected period."))));
 }
 
 /* ==================== Seite: Backups ==================== */
@@ -1530,12 +1798,12 @@ async function zeigeBackups(main, parameter) {
   const erstellenKnopf = h("button", {
     class: "btn",
     type: "button",
-    "aria-label": "Jetzt Backup erstellen",
+    "aria-label": tr("Create backup now"),
     onclick: async () => {
       erstellenKnopf.disabled = true;
       try {
         const info = await api("/api/v1/backups", { methode: "POST" });
-        leerUndFuell(hinweisBox, `Backup „${info.name}“ erstellt.`);
+        leerUndFuell(hinweisBox, tr("Backup “{0}” created.", info.name));
         hinweisBox.hidden = false;
         await zeigeBackupsInhalt(listenBox);
       } catch (e) {
@@ -1545,12 +1813,37 @@ async function zeigeBackups(main, parameter) {
         erstellenKnopf.disabled = false;
       }
     },
-  }, "Jetzt Backup erstellen");
+  }, tr("Create backup now"));
+
+  /** Fragt nach, stellt wieder her und zeigt das Ergebnis. */
+  async function stelleWiederHer(name, anfrage) {
+    if (!confirm(tr("Restore the state of “{0}”? The current state is saved as a new backup first.", name))) return;
+    fehlerBox.hidden = true;
+    hinweisBox.hidden = true;
+    try {
+      const antwort = await anfrage();
+      await neuLaden();
+      leerUndFuell(hinweisBox, tr("Restored. Changed entries: {0}", antwort.changes));
+      hinweisBox.hidden = false;
+      await zeigeBackupsInhalt(listenBox);
+    } catch (e) {
+      leerUndFuell(fehlerBox, e.message);
+      fehlerBox.hidden = false;
+    }
+  }
+
+  const fetchSchreibend = (pfad, datei = null) => api(pfad, { methode: "POST", datei });
+  const feldDatei = h("input", { type: "file", accept: ".db", hidden: true, "aria-label": tr("Backup file"), onchange: () => {
+    const datei = feldDatei.files[0];
+    feldDatei.value = "";
+    if (datei) stelleWiederHer(datei.name, () => fetchSchreibend("/api/v1/backups/restore", datei));
+  } });
+  const dateiKnopf = h("button", { class: "btn-weise", type: "button", onclick: () => feldDatei.click() }, tr("Restore from file"));
 
   async function zeigeBackupsInhalt(box) {
     const liste = await api("/api/v1/backups");
     if (!liste || liste.length === 0) {
-      leerUndFuell(box, h("p", { class: "gedaempft" }, "Noch keine Backups vorhanden."));
+      leerUndFuell(box, h("p", { class: "gedaempft" }, tr("No backups yet.")));
       return;
     }
     leerUndFuell(box, h("div", { class: "liste" }, liste.map((b) =>
@@ -1563,8 +1856,14 @@ async function zeigeBackups(main, parameter) {
             class: "btn-weise btn-klein",
             href: `/api/v1/backups/${encodeURIComponent(b.name)}`,
             download: true,
-            "aria-label": `Backup ${b.name} herunterladen`,
-          }, "Download"))))));
+            "aria-label": tr("Download backup {0}", b.name),
+          }, tr("Download")),
+          h("button", {
+            class: "btn-weise btn-klein",
+            type: "button",
+            "aria-label": tr("Restore backup {0}", b.name),
+            onclick: () => stelleWiederHer(formatDateTime(b.created), () => fetchSchreibend(`/api/v1/backups/${encodeURIComponent(b.name)}/restore`)),
+          }, tr("Restore")))))));
   }
 
   try {
@@ -1574,16 +1873,18 @@ async function zeigeBackups(main, parameter) {
   }
 
   leerUndFuell(main,
-    seitenkopf("Backups", erstellenKnopf),
+    seitenkopf(tr("Backups"), erstellenKnopf),
     hinweisBox,
     fehlerBox,
     h("div", { class: "karte" },
-      h("h2", {}, "Vorhandene Backups"),
+      h("h2", {}, tr("Existing backups")),
       listenBox),
     h("div", { class: "karte" },
-      h("h2", {}, "Wiederherstellen"),
+      h("h2", {}, tr("Restore")),
       h("p", { class: "unter" },
-        "Backups werden täglich automatisch erstellt; die letzten 30 werden behalten (einstellbar). Zum Wiederherstellen die Backup-Datei zurückkopieren (z. B. an den gespeicherten Ort /data) und den Container neu starten.")));
+        tr("Backups are created automatically every day. Restoring changes your entries, but not your password or signed-in devices. Your phone gets the restored state with the next sync.")),
+      h("p", { class: "unter" }, tr("Moving to a new server? Choose a backup file you downloaded before.")),
+      h("div", { class: "knopf_reihe" }, feldDatei, dateiKnopf)));
 }
 
 /* ==================== Seite: Einstellungen ==================== */
@@ -1596,7 +1897,7 @@ async function zeigeEinstellungen(main, parameter) {
   const feldNeu = h("input", { type: "password", autocomplete: "new-password", required: true });
 
   const passwordKarte = h("div", { class: "karte" },
-    h("h2", {}, "Passwort ändern"),
+    h("h2", {}, tr("Change password")),
     pwFehler,
     pwOk,
     h("form", { onsubmit: async (event) => {
@@ -1607,44 +1908,44 @@ async function zeigeEinstellungen(main, parameter) {
         await api("/api/v1/password", { methode: "POST", body: { current: feldAktuell.value, next: feldNeu.value } });
         feldAktuell.value = "";
         feldNeu.value = "";
-        leerUndFuell(pwOk, "Passwort geändert.");
+        leerUndFuell(pwOk, tr("Password changed."));
         pwOk.hidden = false;
       } catch (e) {
         leerUndFuell(pwFehler, e.message);
         pwFehler.hidden = false;
       }
     } },
-      feld("Aktuelles Passwort", feldAktuell),
-      feld("Neues Passwort", feldNeu, "Mindestens 10 Zeichen."),
-      h("button", { class: "btn", type: "submit" }, "Passwort ändern")));
+      feld(tr("Current password"), feldAktuell),
+      feld(tr("New password"), feldNeu, tr("At least 10 characters.")),
+      h("button", { class: "btn", type: "submit" }, tr("Change password"))));
 
   /* ----- Angemeldete Geräte ----- */
   const geraeteBox = h("div", {});
 
   function geraeteTyp(kind) {
-    if (/web/i.test(String(kind))) return "Web";
+    if (/web/i.test(String(kind))) return tr("Browser");
     if (/android|app/i.test(String(kind))) return "App";
-    return String(kind || "Gerät");
+    return String(kind || tr("Device"));
   }
 
   async function ladeGeraete() {
     const geraete = await api("/api/v1/devices");
     leerUndFuell(geraeteBox,
       !geraete || geraete.length === 0
-        ? h("p", { class: "gedaempft" }, "Keine Geräte gefunden.")
+        ? h("p", { class: "gedaempft" }, tr("No devices found."))
         : h("div", { class: "liste" }, geraete.map((g) =>
             h("div", { class: "liste_zeile" },
               h("div", {},
-                h("div", { class: "zeile_haupt" }, g.name || "Unbenannt", h("span", { class: "chip" }, geraeteTyp(g.kind))),
+                h("div", { class: "zeile_haupt" }, g.name || tr("Unnamed"), h("span", { class: "chip" }, geraeteTyp(g.kind))),
                 h("div", { class: "zeile_neben" },
-                  `Angelegt ${formatDatum(g.created)} · zuletzt ${g.lastUsed ? formatDateTime(g.lastUsed) : "unbekannt"}`)),
+                  tr("Created {0} · last used {1}", formatDatum(g.created), g.lastUsed ? formatDateTime(g.lastUsed) : tr("unknown")))),
               h("div", { class: "aktionen" },
                 h("button", {
                   class: "btn-gefahr btn-klein",
                   type: "button",
-                  "aria-label": `Gerät ${g.name || g.deviceId} abmelden`,
+                  "aria-label": tr("Sign out device {0}", g.name || g.deviceId),
                   onclick: async () => {
-                    if (!confirm(`Gerät „${g.name || g.deviceId}“ wirklich abmelden? Es muss sich dann neu anmelden.`)) return;
+                    if (!confirm(tr("Really sign out device “{0}”? It will have to sign in again.", g.name || g.deviceId))) return;
                     try {
                       await api(`/api/v1/devices/${encodeURIComponent(g.deviceId)}`, { methode: "DELETE" });
                       // Prüft, ob die eigene Sitzung noch gilt (falls nicht, leitet die API zur Anmeldung).
@@ -1654,7 +1955,7 @@ async function zeigeEinstellungen(main, parameter) {
                       alert(e.message);
                     }
                   },
-                }, "Abmelden"))))));
+                }, tr("Sign out")))))));
   }
 
   try {
@@ -1664,25 +1965,25 @@ async function zeigeEinstellungen(main, parameter) {
   }
 
   const geraeteKarte = h("div", { class: "karte" },
-    h("h2", {}, "Angemeldete Geräte"),
-    h("p", { class: "unter" }, "Web-Sitzung und Android-App mit dem Server verbunden. Abgemeldete Geräte müssen sich neu anmelden."),
+    h("h2", {}, tr("Signed-in devices")),
+    h("p", { class: "unter" }, tr("Web session and Android app connected to the server. Signed-out devices must sign in again.")),
     geraeteBox);
 
   /* ----- Arbeitgebername und Erinnerungsdauer ----- */
   const einstellungen = zustand.dataset.einstellungen;
-  const feldArbeitgeber = h("input", { type: "text", value: einstellungen.employerName || "Arbeitgeber" });
+  const feldArbeitgeber = h("input", { type: "text", value: einstellungen.employerName || "" });
   const feldErinnerung = h("input", { type: "number", min: "1", max: "48", step: "1", value: String(einstellungen.reminderHours ?? 9) });
   const settingsFehler = h("div", { class: "fehler_box", role: "alert", hidden: true });
 
   const settingsKarte = h("div", { class: "karte" },
-    h("h2", {}, "Allgemein"),
+    h("h2", {}, tr("General")),
     settingsFehler,
     h("form", { onsubmit: async (event) => {
       event.preventDefault();
       settingsFehler.hidden = true;
       const stunden = Number(feldErinnerung.value);
       if (!Number.isInteger(stunden) || stunden < 1) {
-        leerUndFuell(settingsFehler, "Bitte die Erinnerungsdauer als ganze Zahl in Stunden angeben.");
+        leerUndFuell(settingsFehler, tr("Please enter the reminder duration as a whole number of hours."));
         settingsFehler.hidden = false;
         return;
       }
@@ -1690,7 +1991,7 @@ async function zeigeEinstellungen(main, parameter) {
         await changeSichern("settings", "global", {
           ...zustand.dataset.einstellungen,
           id: "global",
-          employerName: feldArbeitgeber.value.trim() || "Arbeitgeber",
+          employerName: feldArbeitgeber.value.trim(),
           reminderHours: stunden,
         });
         zeigeRoute();
@@ -1700,13 +2001,13 @@ async function zeigeEinstellungen(main, parameter) {
       }
     } },
       h("div", { class: "feld-reihe" },
-        feld("Arbeitgebername", feldArbeitgeber, "Wird z. B. bei „Offen vom Arbeitgeber“ angezeigt."),
-        feld("Erinnerungsdauer (Stunden)", feldErinnerung, "Erinnerung in der App, wenn eine Schicht länger läuft. Standard: 9.")),
-      h("button", { class: "btn", type: "submit" }, "Speichern")));
+        feld(tr("Employer name"), feldArbeitgeber, tr("Shown in the PDF monthly report.")),
+        feld(tr("Reminder duration (hours)"), feldErinnerung, tr("Reminder in the app when a shift runs longer. Default: 9."))),
+      h("button", { class: "btn", type: "submit" }, tr("Save"))));
 
   const designKarte = h("div", { class: "karte" },
-    h("h2", {}, "Design"),
-    h("div", { class: "wahl", role: "group", "aria-label": "Design" },
+    h("h2", {}, tr("Appearance")),
+    h("div", { class: "wahl", role: "group", "aria-label": tr("Appearance") },
       Object.entries(THEMEN).map(([wert, text]) => h("button", {
         type: "button",
         "aria-pressed": String(aktuellesThema() === wert),
@@ -1716,9 +2017,9 @@ async function zeigeEinstellungen(main, parameter) {
             b.setAttribute("aria-pressed", String(b === e.currentTarget));
           });
         },
-      }, text))),
-    h("h3", { class: "unter_titel" }, "Farbe"),
-    h("div", { class: "farben", role: "group", "aria-label": "Farbe" },
+      }, tr(text)))),
+    h("h3", { class: "unter_titel" }, tr("Color")),
+    h("div", { class: "farben", role: "group", "aria-label": tr("Color") },
       Object.entries(FARBEN).map(([wert, f]) => h("button", {
         type: "button",
         class: "farbe",
@@ -1729,11 +2030,12 @@ async function zeigeEinstellungen(main, parameter) {
             b.setAttribute("aria-pressed", String(b === e.currentTarget));
           });
         },
-      }, h("span", { class: "farbe_punkt", style: `background:${f.werte ? f.werte[0] : "#1E6B3B"}` }), f.name))),
-    h("p", { class: "unter" }, "Gilt für diesen Browser. In der App stellst du das Design unter Mehr → Design ein."));
+      }, h("span", { class: "farbe_punkt", style: `background:${f.werte ? f.werte[0] : "#1E6B3B"}` }), tr(f.name)))),
+    h("p", { class: "unter" }, tr("Applies to this browser. In the app, you set the appearance under More → Appearance.")));
 
   leerUndFuell(main,
-    seitenkopf("Einstellungen"),
+    seitenkopf(tr("Settings")),
+    regionKarte(tr("Save"), async () => { meldung(tr("Saved.")); zeigeShell(); }),
     planKarte(),
     designKarte,
     passwordKarte,
@@ -1750,6 +2052,7 @@ async function zeigeEinstellungen(main, parameter) {
  */
 async function starte() {
   let health;
+  await setzeRegion({}, true);
   try {
     health = await api("/api/v1/health");
   } catch {
@@ -1757,9 +2060,9 @@ async function starte() {
       h("div", { class: "auth" },
         h("div", { class: "auth-karte" },
           h("div", { class: "auth-logo" }, h("img", { class: "marke", src: "logo.svg", alt: "" }), "Zeiterfassung"),
-          h("h1", {}, "Server nicht erreichbar"),
-          h("p", { class: "hint" }, "Der Server antwortet gerade nicht. Bitte später noch einmal versuchen."),
-          h("button", { class: "btn", type: "button", onclick: () => starte() }, "Erneut versuchen"))));
+          h("h1", {}, tr("Server unreachable")),
+          h("p", { class: "hint" }, tr("The server isn’t responding right now. Please try again later.")),
+          h("button", { class: "btn", type: "button", onclick: () => starte() }, tr("Try again")))));
     return;
   }
   if (!health || health.hasUser === false) {
@@ -1795,26 +2098,26 @@ function bieteAppAn() {
     dialog.close();
   };
   const schritte = h("ol", { class: "app_hinweis_schritte", hidden: true },
-    h("li", {}, "Tippe auf die heruntergeladene Datei „zeiterfassung.apk“."),
-    h("li", {}, "Erlaube deinem Browser einmal, Apps zu installieren."),
-    h("li", {}, "Öffne die App und gib diese Server-Adresse ein: ", h("b", {}, location.origin)));
+    h("li", {}, tr("Tap the downloaded file “zeiterfassung.apk”.")),
+    h("li", {}, tr("Allow your browser to install apps once.")),
+    h("li", {}, tr("Open the app and enter this server address:"), " ", h("b", {}, location.origin)));
   const laden = h("a", {
     class: "btn", href: "/download/zeiterfassung.apk", download: "zeiterfassung.apk",
     onclick: () => {
       schritte.hidden = false;
-      laden.textContent = "Erneut herunterladen";
+      laden.textContent = tr("Download again");
       try { localStorage.setItem(APP_HINWEIS_KEY, String(Date.now() + 365 * 24 * 3600 * 1000)); } catch { /* egal */ }
     },
-  }, "App herunterladen");
-  const dialog = h("dialog", { class: "app_hinweis", "aria-label": "App fürs Handy" },
+  }, tr("Download the app"));
+  const dialog = h("dialog", { class: "app_hinweis", "aria-label": tr("App for your phone") },
     h("div", { class: "app_hinweis_kopf" },
       h("img", { class: "marke", src: "logo.svg", alt: "" }),
-      h("h2", {}, "Lieber die App?")),
+      h("h2", {}, tr("Prefer the app?"))),
     h("p", { class: "hint" },
-      "Mit der App stempelst du mit einem Tipp, auch ohne Netz, per Widget und über die Benachrichtigung. Sie gleicht sich automatisch mit diesem Server ab."),
+      tr("With the app you clock in with one tap, even offline, from the widget or the notification. It syncs with this server automatically.")),
     schritte,
     h("div", { class: "dialog_knoepfe" },
-      h("button", { class: "btn-weise", type: "button", onclick: spaeter }, "Nicht jetzt"),
+      h("button", { class: "btn-weise", type: "button", onclick: spaeter }, tr("Not now")),
       laden));
   document.body.appendChild(dialog);
   dialog.showModal();
@@ -1929,7 +2232,7 @@ async function arbeitsabschnittLoeschen(a) {
   if (von === "start" && (bis === "ende" || bis == null)) return schichtLoeschen(s.id);
   if (von === "start" && bis === "pauseStart") {
     const b = s.breaks[a.bis.index];
-    if (b.end == null) return "Die Pause läuft noch. Erst weiterarbeiten oder die Pause löschen.";
+    if (b.end == null) return tr("The break is still running. Either continue working or delete the break.");
     neu = { ...s, start: b.end, breaks: s.breaks.filter((_, j) => j !== a.bis.index) };
   } else if (von === "pauseEnde" && (bis === "ende" || bis == null)) {
     neu = { ...s, end: s.breaks[a.von.index].start, breaks: s.breaks.filter((_, j) => j !== a.von.index) };
@@ -1943,7 +2246,7 @@ async function arbeitsabschnittLoeschen(a) {
         .filter((_, j) => j !== k),
     };
   } else {
-    return "Dieser Abschnitt lässt sich nicht löschen.";
+    return tr("This segment cannot be deleted.");
   }
   if (neu.end != null && neu.end - neu.start < MIN_SCHICHT_MS) return schichtLoeschen(s.id);
   neu.editedAt = Date.now();
@@ -1956,8 +2259,8 @@ function abschnittDialog(a) {
   const feldBis = a.bis ? h("input", { type: "time", value: uhrzeitWert(a.bis.millis), required: true }) : null;
   const zeige = (text) => { leerUndFuell(fehlerBox, text); fehlerBox.hidden = false; };
 
-  const dialog = h("dialog", { "aria-label": a.pause ? "Pause ändern" : "Arbeitszeit ändern" },
-    h("h2", {}, a.pause ? "Pause ändern" : "Arbeitszeit ändern"),
+  const dialog = h("dialog", { "aria-label": a.pause ? tr("Edit break") : tr("Edit working time") },
+    h("h2", {}, a.pause ? tr("Edit break") : tr("Edit working time")),
     fehlerBox,
     h("form", { onsubmit: async (event) => {
       event.preventDefault();
@@ -1974,20 +2277,20 @@ function abschnittDialog(a) {
       const fehler = await schichtSpeichern(neu);
       if (fehler) { zeige(fehler); return; }
       dialog.close();
-      meldung("Zeit geändert.");
+      meldung(tr("Time changed."));
       zeigeRoute();
     } },
       h("div", { class: "zeit_paar" },
-        feld("von", feldVon),
-        feldBis ? feld("bis", feldBis) : h("p", { class: "gedaempft" }, "Läuft noch. Das Ende entsteht beim nächsten Stempeln.")),
-      h("p", { class: "gedaempft" }, "Die Änderung wird festgehalten und steht als „geändert am …“ bei der Schicht."),
+        feld(tr("from"), feldVon),
+        feldBis ? feld(tr("to"), feldBis) : h("p", { class: "gedaempft" }, tr("Still running. The end is set the next time you clock."))),
+      h("p", { class: "gedaempft" }, tr("The change is logged and shown as “changed on …” with the shift.")),
       h("button", {
         type: "button",
         class: "link_gefahr",
         onclick: async () => {
           const frage = a.pause
-            ? "Pause löschen? Die Zeit zählt dann als Arbeit."
-            : `Arbeitszeit ${formatZeit(a.von.millis)} – ${a.bis ? formatZeit(a.bis.millis) : "jetzt"} löschen? Sie zählt danach nicht mehr.`;
+            ? tr("Delete the break? The time will then count as work.")
+            : tr("Delete working time {0} – {1}? It won’t count afterwards.", formatZeit(a.von.millis), a.bis ? formatZeit(a.bis.millis) : "jetzt");
           if (!confirm(frage)) return;
           let fehler;
           if (a.pause) {
@@ -1998,13 +2301,13 @@ function abschnittDialog(a) {
           }
           if (fehler) { zeige(fehler); return; }
           dialog.close();
-          meldung(a.pause ? "Pause gelöscht." : "Abschnitt gelöscht.");
+          meldung(a.pause ? tr("Break deleted.") : tr("Segment deleted."));
           zeigeRoute();
         },
-      }, a.pause ? "🗑 Diese Pause löschen" : "🗑 Diese Arbeitszeit löschen"),
+      }, a.pause ? "🗑 " + tr("Delete this break") : "🗑 " + tr("Delete this working time")),
       h("div", { class: "dialog_knoepfe" },
-        h("button", { type: "button", class: "btn btn-weise", onclick: () => dialog.close() }, "Abbrechen"),
-        h("button", { type: "submit", class: "btn" }, "Speichern"))));
+        h("button", { type: "button", class: "btn btn-weise", onclick: () => dialog.close() }, tr("Cancel")),
+        h("button", { type: "submit", class: "btn" }, tr("Save")))));
 
   document.body.appendChild(dialog);
   dialog.showModal();
@@ -2020,15 +2323,15 @@ async function zeigeHeute(main) {
   /* ----- Stempelkarte ----- */
   let karte;
   if (!laufend) {
-    karte = h("section", { class: "stempel", "aria-label": "Stempeln" },
-      h("p", { class: "stempel_datum" }, new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" })),
-      h("p", { class: "stempel_frage" }, "Bereit für die Schicht?"),
+    karte = h("section", { class: "stempel", "aria-label": tr("Time clock") },
+      h("p", { class: "stempel_datum" }, new Date().toLocaleDateString(gebiet(), { weekday: "long", day: "numeric", month: "long" })),
+      h("p", { class: "stempel_frage" }, tr("Ready for the shift?")),
       h("button", { type: "button", class: "btn", onclick: async () => {
         const neu = { id: uuid(), start: Date.now(), end: null, breaks: [], note: "", origin: "LIVE", editedAt: null };
         const fehler = await schichtSpeichern(neu);
         if (fehler) meldung(fehler);
         zeigeRoute();
-      } }, "▶ Einstempeln"));
+      } }, "▶ " + tr("Clock in")));
   } else {
     const pause = inPause(laufend);
     const uhr = h("p", { class: "uhr_gross" });
@@ -2040,18 +2343,18 @@ async function zeigeHeute(main) {
     stelle();
     zustand.ticker = setInterval(stelle, 1000);
     const pt = pausenText(laufend);
-    karte = h("section", { class: `stempel${pause ? " pause" : ""}`, "aria-label": "Laufende Schicht" },
+    karte = h("section", { class: `stempel${pause ? " pause" : ""}`, "aria-label": tr("Running shift") },
       h("div", { class: "stempel_kopf" },
-        h("span", { class: "pille" }, pause ? "Pause läuft" : "Schicht läuft"),
-        h("button", { type: "button", class: "icon_knopf", title: "Laufende Schicht verwerfen", "aria-label": "Laufende Schicht verwerfen",
+        h("span", { class: "pille" }, pause ? tr("Break running") : tr("Shift running")),
+        h("button", { type: "button", class: "icon_knopf", title: tr("Discard running shift"), "aria-label": tr("Discard running shift"),
           onclick: async () => {
-            if (!confirm(`Die laufende Schicht seit ${formatZeit(laufend.start)} Uhr verwerfen? Sie zählt dann nicht.`)) return;
+            if (!confirm(tr("Discard the running shift since {0}? It will not count.", formatZeit(laufend.start)))) return;
             const fehler = await schichtLoeschen(laufend.id);
-            meldung(fehler || "Schicht verworfen.");
+            meldung(fehler || tr("Shift discarded."));
             zeigeRoute();
           } }, "🗑")),
       uhr,
-      h("p", { class: "stempel_seit" }, `seit ${formatZeit(laufend.start)} Uhr${pt ? ` · Pause ${pt}` : ""}`),
+      h("p", { class: "stempel_seit" }, tr("since {0}", formatZeit(laufend.start)) + (pt ? " · " + tr("Break {0}", pt) : "")),
       h("div", { class: "stempel_knoepfe" },
         h("button", { type: "button", class: "btn btn-weise", onclick: async () => {
           const jetztMs = Date.now();
@@ -2061,18 +2364,18 @@ async function zeigeHeute(main) {
           const fehler = await schichtSpeichern({ ...laufend, breaks }, false);
           if (fehler) meldung(fehler);
           zeigeRoute();
-        } }, pause ? "▶ Weiter" : "⏸ Pause"),
+        } }, pause ? "▶ " + tr("Continue") : "⏸ " + tr("Break")),
         h("button", { type: "button", class: "btn", onclick: async () => {
           const jetztMs = Date.now();
           if (jetztMs - laufend.start < MIN_SCHICHT_MS) {
-            meldung("Eine Schicht muss mindestens 1 Minute dauern. Zum Verwerfen den Mülleimer oben rechts benutzen.");
+            meldung(tr("A shift must last at least 1 minute. To discard it, use the trash can at the top right."));
             return;
           }
           const breaks = (laufend.breaks || []).map((b) => (b.start != null && b.end == null ? { ...b, end: jetztMs } : b));
           const fehler = await schichtSpeichern(mitAutoPause({ ...laufend, end: jetztMs, breaks }), false);
           if (fehler) meldung(fehler);
           zeigeRoute();
-        } }, "■ Ausstempeln")));
+        } }, "■ " + tr("Clock out"))));
   }
 
   /* ----- Abschnitte von heute ----- */
@@ -2087,38 +2390,38 @@ async function zeigeHeute(main) {
   const einst = zustand.dataset.einstellungen;
   const kommtAutomatisch = laufend && (laufend.breaks || []).length === 0 && (einst.autoBreakMinutes || 0) > 0;
 
-  const liste = h("section", { class: "karte", "aria-label": "Heute" },
+  const liste = h("section", { class: "karte", "aria-label": tr("Today") },
     h("div", { class: "karte_kopf" },
-      h("h2", {}, "Heute"),
-      abschnitte.length ? h("span", { class: "gedaempft tnum" }, `${hm(gearbeitet)} h gearbeitet`) : null),
+      h("h2", {}, tr("Today")),
+      abschnitte.length ? h("span", { class: "gedaempft tnum" }, tr("{0} h worked", hm(gearbeitet))) : null),
     abwesenheitenHeute.length ? h("div", { class: "liste" }, abwesenheitenHeute.map((a) => abwesenheitZeile(a))) : null,
     abschnitte.length === 0 && abwesenheitenHeute.length === 0
-      ? h("p", { class: "gedaempft" }, "Noch nichts gestempelt. Jeder Abschnitt erscheint hier mit von und bis.")
+      ? h("p", { class: "gedaempft" }, tr("Nothing recorded yet. Every segment appears here with its start and end."))
       : h("div", { class: "abschnitte" }, abschnitte.map((a) => {
           const dauer = Math.max(0, ((a.bis ? a.bis.millis : jetzt) - a.von.millis)) / 60000;
           return h("button", { type: "button", class: `abschnitt${a.pause ? " pause" : ""}`, onclick: () => abschnittDialog(a) },
             h("span", { class: "strich", "aria-hidden": "true" }),
             h("span", { class: "zeiten" },
-              h("b", {}, `${formatZeit(a.von.millis)} – ${a.bis ? formatZeit(a.bis.millis) : "läuft"}`),
-              h("span", {}, a.pause ? "Pause" : "Arbeit")),
+              h("b", {}, `${formatZeit(a.von.millis)} – ${a.bis ? formatZeit(a.bis.millis) : tr("running")}`),
+              h("span", {}, a.pause ? tr("Break") : tr("Work"))),
             h("span", { class: "dauer" }, `${hm(Math.floor(dauer))} h`));
         })),
     ohneUhrzeit > 0 ? h("p", { class: "gedaempft" }, automatisch
-      ? `Dazu ${ohneUhrzeit} min Pause, automatisch abgezogen`
-      : `Dazu ${ohneUhrzeit} min Pause ohne Uhrzeit`) : null,
+      ? tr("Plus {0} min break, deducted automatically", ohneUhrzeit)
+      : tr("Plus {0} min break without a time", ohneUhrzeit)) : null,
     kommtAutomatisch ? h("p", { class: "gedaempft" },
-      `Ohne gestempelte Pause werden beim Ausstempeln ${einst.autoBreakMinutes} min abgezogen` +
-      ((einst.autoBreakAfterMinutes || 0) > 0 ? ` (ab ${hm(einst.autoBreakAfterMinutes)} h Schicht).` : ".")) : null,
-    h("p", { class: "unter" }, "Antippen ändert von und bis oder löscht den Abschnitt."));
+      (einst.autoBreakAfterMinutes || 0) > 0
+        ? tr("Without a clocked break, {0} min are deducted when you clock out (for shifts of {1} h or more).", einst.autoBreakMinutes, hm(einst.autoBreakAfterMinutes))
+        : tr("Without a clocked break, {0} min are deducted when you clock out.", einst.autoBreakMinutes)) : null,
+    h("p", { class: "unter" }, tr("Tap a segment to change its times or delete it.")));
 
   const plan = !laufend ? vergesseneSchicht(jetzt) : null;
   const vergessen = plan && localStorage.getItem("ze-vergessen-weg") !== heute ? vergessenKarte(plan) : null;
-  leerUndFuell(main, seitenkopf("Heute"), vergessen, karte, liste);
+  leerUndFuell(main, seitenkopf(tr("Today")), vergessen, karte, liste);
 }
 
 /* ==================== Arbeitsplan, automatische Pause, Krank/Urlaub ==================== */
 
-const WOCHENTAGE_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 
 /** "08:00" → [8, 0] oder null. */
 function hhmm(t) {
@@ -2169,54 +2472,57 @@ function vergesseneSchicht(jetzt) {
   const hatSchicht = zustand.dataset.schichten.some((s) =>
     isoVonMillis(s.start) === heute || ((s.end ?? jetzt) > plan.von && s.start < jetzt));
   if (hatSchicht) return null;
-  if (zustand.dataset.abwesenheiten.some((a) => a.date === heute)) return null;
+  if (zustand.dataset.abwesenheiten.some((a) => a.date === heute) || region.feiertage.has(heute)) return null;
   return plan;
 }
 
 function vergessenKarte(plan) {
-  return h("section", { class: "karte karte-gelb vergessen", "aria-label": "Einstempeln vergessen" },
-    h("h2", {}, "Einstempeln vergessen?"),
-    h("p", {}, `Laut Plan arbeitest du heute ${plan.start}–${plan.end}, aber es ist noch nichts erfasst.`),
+  return h("section", { class: "karte karte-gelb vergessen", "aria-label": tr("Forgot to clock in") },
+    h("h2", {}, tr("Forgot to clock in?")),
+    h("p", {}, tr("According to your schedule you work {0}–{1} today, but nothing has been recorded yet.", uhrzeit(plan.start), uhrzeit(plan.end))),
     h("div", { class: "knopf_reihe" },
       h("button", { type: "button", class: "btn", onclick: async () => {
         const jetzt = Date.now();
-        if (laufendeSchicht()) { meldung("Es läuft schon eine Schicht."); return; }
+        if (laufendeSchicht()) { meldung(tr("A shift is already running.")); return; }
         const s = mitAutoPause({
           id: uuid(), start: plan.von, end: jetzt >= plan.bis ? plan.bis : null, breaks: [],
-          note: "Standardzeit laut Arbeitsplan", origin: "MANUAL", editedAt: null,
+          note: tr("Usual hours from the work schedule"), origin: "MANUAL", editedAt: null,
         });
         const fehler = await schichtSpeichern(s);
-        meldung(fehler || "Standardzeit eingetragen.");
+        meldung(fehler || tr("Usual hours recorded."));
         zeigeRoute();
-      } }, `Standardzeit ${plan.start}–${plan.end} eintragen`),
-      h("button", { type: "button", class: "btn btn-weise", onclick: () => abwesenheitDialog(heuteIso(), "SICK") }, "Krank"),
-      h("button", { type: "button", class: "btn btn-weise", onclick: () => abwesenheitDialog(heuteIso(), "VACATION") }, "Urlaub"),
+      } }, tr("Record usual hours {0}–{1}", uhrzeit(plan.start), uhrzeit(plan.end))),
+      h("button", { type: "button", class: "btn btn-weise", onclick: () => abwesenheitDialog(heuteIso(), "SICK") }, tr("Sick")),
+      h("button", { type: "button", class: "btn btn-weise", onclick: () => abwesenheitDialog(heuteIso(), "VACATION") }, tr("Vacation")),
       h("button", { type: "button", class: "btn-weise btn-klein", onclick: () => {
         localStorage.setItem("ze-vergessen-weg", heuteIso());
         zeigeRoute();
-      } }, "Heute nicht gearbeitet")));
+      } }, tr("I did not work today"))));
 }
 
-const ABWESENHEIT_NAME = { SICK: "Krank", VACATION: "Urlaub" };
+/** Name einer Abwesenheit; HOLIDAY ist ein berechneter bezahlter Feiertag. */
+function abwesenheitName(art) {
+  return art === "SICK" ? tr("Sick") : art === "HOLIDAY" ? tr("Public holiday") : tr("Vacation");
+}
 
 function abwesenheitZeile(a) {
   return h("div", { class: "liste_zeile" },
     h("div", {},
-      h("div", { class: "zeile_haupt" }, `${ABWESENHEIT_NAME[a.kind] || a.kind} · ${hm(a.minutes)} h`,
-        h("span", { class: "chip gelb" }, "bezahlt")),
+      h("div", { class: "zeile_haupt" }, `${abwesenheitName(a.kind)} · ${hm(a.minutes)} h`,
+        h("span", { class: "chip gelb" }, tr("paid"))),
       a.note ? h("div", { class: "zeile_neben" }, a.note) : null),
     h("div", { class: "aktionen" },
       h("button", {
         class: "btn-gefahr btn-klein", type: "button",
-        "aria-label": `${ABWESENHEIT_NAME[a.kind]} am ${a.date} löschen`,
+        "aria-label": tr("Delete {0} on {1}", abwesenheitName(a.kind), isoDatum(a.date)),
         onclick: async () => {
-          if (!confirm(`${ABWESENHEIT_NAME[a.kind]} am ${a.date.split("-").reverse().join(".")} löschen?`)) return;
+          if (!confirm(tr("Delete {0} on {1}?", abwesenheitName(a.kind), isoDatum(a.date)))) return;
           try {
             await changeSichern("absence", a.id, null, true);
             zeigeRoute();
           } catch (e) { alert(e.message); }
         },
-      }, "Löschen")));
+      }, tr("Delete"))));
 }
 
 /**
@@ -2229,51 +2535,51 @@ function abwesenheitDialog(startIso, startArt) {
   const einst = zustand.dataset.einstellungen;
   const hatPlan = (einst.schedule || []).length > 0;
   const art = h("select", {},
-    h("option", { value: "SICK", selected: startArt === "SICK" }, "Krank"),
-    h("option", { value: "VACATION", selected: startArt !== "SICK" }, "Urlaub"));
+    h("option", { value: "SICK", selected: startArt === "SICK" }, tr("Sick")),
+    h("option", { value: "VACATION", selected: startArt !== "SICK" }, tr("Vacation")));
   const feldVon = h("input", { type: "date", required: true, value: startIso });
   const feldBis = h("input", { type: "date", required: true, value: startIso });
   feldVon.addEventListener("change", () => { if (feldBis.value < feldVon.value) feldBis.value = feldVon.value; });
-  const feldStunden = h("input", { type: "text", inputmode: "decimal", placeholder: hatPlan ? "leer = laut Arbeitsplan" : "z. B. 6 oder 6:30" });
+  const feldStunden = h("input", { type: "text", inputmode: "decimal", placeholder: hatPlan ? tr("empty = per work schedule") : tr("e.g. 6 or 6:30") });
   const feldNotiz = h("input", { type: "text", placeholder: "optional" });
 
-  const dialog = h("dialog", { "aria-label": "Krank oder Urlaub" },
-    h("h2", {}, "Krank oder Urlaub"),
+  const dialog = h("dialog", { "aria-label": tr("Sick or vacation") },
+    h("h2", {}, tr("Sick or vacation")),
     fehlerBox,
     h("form", {},
-      h("div", { class: "feld-reihe" }, feld("Art", art), feld("Von", feldVon), feld("Bis", feldBis)),
+      h("div", { class: "feld-reihe" }, feld(tr("Type"), art), feld(tr("From"), feldVon), feld(tr("To"), feldBis)),
       h("div", { class: "feld-reihe" },
-        feld("Stunden pro Tag", feldStunden, "Zählt wie gearbeitete Zeit, weil Krankheit und Urlaub bezahlt werden."),
-        feld("Notiz", feldNotiz)),
+        feld(tr("Hours per day"), feldStunden, tr("Counts as worked time, since illness and vacation are paid.")),
+        feld(tr("Note"), feldNotiz)),
       h("div", { class: "dialog_knoepfe" },
-        h("button", { class: "btn-weise", type: "button", onclick: () => dialog.close() }, "Abbrechen"),
-        h("button", { class: "btn", type: "submit" }, "Eintragen"))));
+        h("button", { class: "btn-weise", type: "button", onclick: () => dialog.close() }, tr("Cancel")),
+        h("button", { class: "btn", type: "submit" }, tr("Add")))));
 
   const zeigeFehler_ = (t) => { leerUndFuell(fehlerBox, t); fehlerBox.hidden = false; };
   dialog.addEventListener("submit", async (event) => {
     event.preventDefault();
     const von = feldVon.value;
     const bis = feldBis.value || von;
-    if (!von) return zeigeFehler_("Bitte ein Datum angeben.");
-    if (bis < von) return zeigeFehler_("Das Ende liegt vor dem Beginn.");
+    if (!von) return zeigeFehler_(tr("Please specify a date."));
+    if (bis < von) return zeigeFehler_(tr("The end is before the start."));
     let proTag = null;
     if (feldStunden.value.trim()) {
       proTag = parseStunden(feldStunden.value);
-      if (proTag == null || proTag < 0) return zeigeFehler_("Bitte Stunden pro Tag im Format 6 oder 6:30 eingeben.");
+      if (proTag == null || proTag < 0) return zeigeFehler_(tr("Please enter hours per day in the format 6 or 6:30."));
     }
     const tage = [];
     for (let d = new Date(von + "T12:00"); isoVonMillis(d.getTime()) <= bis; d.setDate(d.getDate() + 1)) {
       tage.push(isoVonMillis(d.getTime()));
-      if (tage.length > 367) return zeigeFehler_("Höchstens ein Jahr auf einmal.");
+      if (tage.length > 367) return zeigeFehler_(tr("At most one year at a time."));
     }
     const gewaehlt = tage.length === 1 ? tage : tage.filter((iso) => hatPlan
       ? planFuer(einst, iso) != null
       : new Date(iso + "T12:00").getDay() !== 0);
-    if (gewaehlt.length === 0) return zeigeFehler_("In diesem Zeitraum ist laut Arbeitsplan kein Arbeitstag.");
+    if (gewaehlt.length === 0) return zeigeFehler_(tr("According to the work schedule, there is no working day in this period."));
     try {
       for (const iso of gewaehlt) {
         const minuten = proTag ?? (planMinuten(einst, iso) || null);
-        if (minuten == null) return zeigeFehler_(`Für den ${iso.split("-").reverse().join(".")} gibt es keinen Arbeitsplan. Bitte Stunden pro Tag angeben.`);
+        if (minuten == null) return zeigeFehler_(tr("There is no work schedule for {0}. Please enter hours per day.", isoDatum(iso)));
         for (const alt of zustand.dataset.abwesenheiten.filter((a) => a.date === iso)) {
           await changeSichern("absence", alt.id, null, true);
         }
@@ -2281,7 +2587,7 @@ function abwesenheitDialog(startIso, startArt) {
         await changeSichern("absence", id, { id, date: iso, kind: art.value, minutes: minuten, note: feldNotiz.value.trim() });
       }
       dialog.close();
-      meldung(art.value === "SICK" ? "Krank eingetragen." : "Urlaub eingetragen.");
+      meldung(art.value === "SICK" ? tr("Sick day recorded.") : tr("Vacation recorded."));
       zeigeRoute();
     } catch (e) {
       zeigeFehler_(e.message);
@@ -2294,16 +2600,16 @@ function abwesenheitDialog(startIso, startArt) {
 }
 
 /** Einstellungen: normale Arbeitszeiten je Wochentag und automatische Pause. */
-function planKarte() {
+function planKarte(danach = zeigeRoute) {
   const einst = zustand.dataset.einstellungen;
   const fehlerBox = h("div", { class: "fehler_box", role: "alert", hidden: true });
-  const zeilen = WOCHENTAGE_LANG.map((name, i) => {
-    const tag = i + 1;
+  const zeilen = wochenfolge().map((tag, i) => {
+    const name = wochentagName(tag);
     const wd = (einst.schedule || []).find((d) => d.day === tag);
-    const aktiv = h("input", { type: "checkbox", checked: !!wd, "aria-label": `${name} arbeiten` });
-    const von = h("input", { type: "time", value: wd ? wd.start : "", "aria-label": `${name} von` });
-    const bis = h("input", { type: "time", value: wd ? wd.end : "", "aria-label": `${name} bis` });
-    const zeiten = h("span", { class: "plan_zeiten" }, von, h("span", { class: "pause_strich" }, "bis"), bis);
+    const aktiv = h("input", { type: "checkbox", checked: !!wd, "aria-label": name });
+    const von = h("input", { type: "time", value: wd ? wd.start : "", "aria-label": `${name}: ${tr("from")}` });
+    const bis = h("input", { type: "time", value: wd ? wd.end : "", "aria-label": `${name}: ${tr("to")}` });
+    const zeiten = h("span", { class: "plan_zeiten" }, von, h("span", { class: "pause_strich" }, tr("to")), bis);
     const sichtbar = () => { zeiten.hidden = !aktiv.checked; };
     aktiv.addEventListener("change", () => {
       if (aktiv.checked && !von.value) {
@@ -2319,15 +2625,15 @@ function planKarte() {
     return z;
   });
   const zeilenDaten = zeilen;
-  const feldPause = h("input", { type: "number", min: "0", max: "240", step: "5", placeholder: "leer = aus",
+  const feldPause = h("input", { type: "number", min: "0", max: "240", step: "5", placeholder: tr("empty = off"),
     value: einst.autoBreakMinutes ? String(einst.autoBreakMinutes) : "" });
-  const feldAb = h("input", { type: "text", inputmode: "decimal", placeholder: "leer = immer",
+  const feldAb = h("input", { type: "text", inputmode: "decimal", placeholder: tr("empty = always"),
     value: einst.autoBreakAfterMinutes ? hm(einst.autoBreakAfterMinutes) : "" });
   const feldNachfragen = h("input", { type: "checkbox", checked: einst.missedShiftReminder !== false });
 
   return h("div", { class: "karte" },
-    h("h2", {}, "Arbeitszeiten & Pause"),
-    h("p", { class: "unter" }, "Wann du normalerweise arbeitest. Ist dann nach 15 Minuten nichts gestempelt, fragen App und Webinterface nach."),
+    h("h2", {}, tr("Working times & break")),
+    h("p", { class: "unter" }, tr("When you usually work. If you have not clocked in 15 minutes after the start, the app and the web interface ask.")),
     fehlerBox,
     h("form", { onsubmit: async (event) => {
       event.preventDefault();
@@ -2336,14 +2642,14 @@ function planKarte() {
       const schedule = [];
       for (const z of zeilen) {
         if (!z.aktiv.checked) continue;
-        if (!hhmm(z.von.value) || !hhmm(z.bis.value)) return fehler(`${WOCHENTAGE_LANG[z.tag - 1]}: bitte Beginn und Ende angeben.`);
-        if (z.von.value === z.bis.value) return fehler(`${WOCHENTAGE_LANG[z.tag - 1]}: Beginn und Ende sind gleich.`);
+        if (!hhmm(z.von.value) || !hhmm(z.bis.value)) return fehler(tr("{0}: please specify start and end.", wochentagName(z.tag)));
+        if (z.von.value === z.bis.value) return fehler(tr("{0}: start and end are the same.", wochentagName(z.tag)));
         schedule.push({ day: z.tag, start: z.von.value, end: z.bis.value });
       }
       const pause = feldPause.value.trim() ? Number(feldPause.value) : 0;
-      if (!Number.isInteger(pause) || pause < 0 || pause > 240) return fehler("Die automatische Pause muss zwischen 0 und 240 Minuten liegen.");
+      if (!Number.isInteger(pause) || pause < 0 || pause > 240) return fehler(tr("The automatic break must be between 0 and 240 minutes."));
       const ab = feldAb.value.trim() ? parseStunden(feldAb.value) : 0;
-      if (ab == null || ab < 0 || ab > 24 * 60) return fehler("„Ab Schichtlänge“ bitte in Stunden angeben, z. B. 6.");
+      if (ab == null || ab < 0 || ab > 24 * 60) return fehler(tr("Please enter “From shift length” in hours, e.g. 6."));
       try {
         await changeSichern("settings", "global", {
           ...zustand.dataset.einstellungen,
@@ -2353,17 +2659,16 @@ function planKarte() {
           autoBreakAfterMinutes: ab,
           missedShiftReminder: feldNachfragen.checked,
         });
-        meldung("Arbeitsplan gespeichert.");
-        zeigeRoute();
+        meldung(tr("Work schedule saved."));
+        danach();
       } catch (e) {
         fehler(e.message);
       }
     } },
       h("div", { class: "plan" }, zeilen.map((z) => z.el)),
-      h("p", { class: "unter" }, "Sonntags ist in Deutschland Arbeit nur in Ausnahmen erlaubt, z. B. in Gastronomie oder Pflege."),
       h("div", { class: "feld-reihe" },
-        feld("Automatische Pause (Minuten)", feldPause, "Wird abgezogen, wenn keine Pause gestempelt ist."),
-        feld("Erst ab Schichtlänge (Stunden)", feldAb, "Gesetzlich: ab 6 h mindestens 30 min, ab 9 h 45 min.")),
-      h("div", {}, h("label", { class: "plan_tag" }, feldNachfragen, "Nachfragen, wenn laut Plan nichts gestempelt ist")),
-      h("div", { class: "knopf_reihe" }, h("button", { class: "btn", type: "submit" }, "Speichern"))));
+        feld(tr("Automatic break (minutes)"), feldPause, tr("Deducted if no break was clocked.")),
+        feld(tr("Only from shift length (hours)"), feldAb, pausenRegelText())),
+      h("div", {}, h("label", { class: "plan_tag" }, feldNachfragen, tr("Ask if I have not clocked in on a scheduled day"))),
+      h("div", { class: "knopf_reihe" }, h("button", { class: "btn", type: "submit" }, tr("Save")))));
 }

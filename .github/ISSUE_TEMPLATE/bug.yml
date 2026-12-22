@@ -1,0 +1,39 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please do not post passwords, tokens or backup files.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Steps to repeat it help the most.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      multiple: true
+      options: [Android app, Web interface, Server or Docker, PDF or CSV]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: "2.0.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Phone and Android version, or browser and server system
+  - type: textarea
+    id: log
+    attributes:
+      label: Server log
+      description: Output of "docker compose logs", if the server is involved.
+      render: text

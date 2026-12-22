@@ -17,6 +17,30 @@ data class Dataset(
     val settings: AppSettings = AppSettings(),
     val absences: List<Absence> = emptyList(),
 ) {
+    /** Noch nichts erfasst und nichts eingestellt: frische Installation. */
+    val isEmpty: Boolean
+        get() = shifts.isEmpty() && wages.isEmpty() && adjustments.isEmpty() && payments.isEmpty() &&
+            absences.isEmpty() && settings.copy(language = "") == AppSettings()
+
+    /**
+     * Ergänzt bezahlte Feiertage als berechnete Abwesenheiten: an Arbeitstagen laut Plan ohne
+     * eigenen Eintrag, ab dem eingestellten Datum bis zum Ende des laufenden Monats.
+     */
+    fun withPaidHolidays(calc: Calculator, now: Long): Dataset {
+        val from = runCatching { LocalDate.parse(settings.holidaysPaidFrom) }.getOrNull() ?: return this
+        val until = YearMonth.from(calc.dateOf(now)).atEndOfMonth()
+        val taken = shifts.mapTo(HashSet()) { calc.dateOf(it.start).toString() }
+        absences.mapTo(taken) { it.date }
+        val extra = Countries.holidays(settings.country, settings.region).values
+            .filter { !it.date.isBefore(from) && !it.date.isAfter(until) && it.date.toString() !in taken }
+            .mapNotNull { h ->
+                val minutes = calc.scheduledMinutes(settings, h.date)
+                if (minutes <= 0) null
+                else Absence("holiday-${h.date}", h.date.toString(), AbsenceKind.HOLIDAY, minutes, h.name)
+            }
+        return if (extra.isEmpty()) this else copy(absences = absences + extra)
+    }
+
     companion object {
         /** Baut ein Dataset aus synchronisierten Datensätzen (nur die aktuellen, nicht gelöschten). */
         fun fromRecords(records: Collection<SyncRecord>): Dataset {
@@ -31,7 +55,7 @@ data class Dataset(
                 adjustments = decode(RecordTypes.ADJUSTMENT, OvertimeAdjustment.serializer()),
                 payments = decode(RecordTypes.PAYMENT, MonthPayment.serializer()),
                 settings = decode(RecordTypes.SETTINGS, AppSettings.serializer()).firstOrNull() ?: AppSettings(),
-                absences = decode(RecordTypes.ABSENCE, Absence.serializer()),
+                absences = decode(RecordTypes.ABSENCE, Absence.serializer()).filter { it.kind != AbsenceKind.HOLIDAY },
             )
         }
     }
@@ -63,6 +87,7 @@ data class MonthSummary(
     val shiftCount: Int,
     val sickDays: Int = 0,
     val vacationDays: Int = 0,
+    val holidayDays: Int = 0,
 )
 
 @Serializable
@@ -156,6 +181,7 @@ class Calculator(private val zone: ZoneId) {
             shiftCount = shifts.size,
             sickDays = absences.count { it.kind == AbsenceKind.SICK },
             vacationDays = absences.count { it.kind == AbsenceKind.VACATION },
+            holidayDays = absences.count { it.kind == AbsenceKind.HOLIDAY },
         )
     }
 
@@ -179,7 +205,7 @@ class Calculator(private val zone: ZoneId) {
         val current = YearMonth.from(dateOf(now))
         val fromMonths = activeMonths(ds).filter { it.isBefore(current) }.map {
             val m = month(ds, it, now)
-            AccountMovement(date = it.atEndOfMonth().toString(), minutes = m.toAccountMinutes, label = "Monat ${it}", adjustmentId = null)
+            AccountMovement(date = it.atEndOfMonth().toString(), minutes = m.toAccountMinutes, label = Format.monthName(it), adjustmentId = null)
         }.filter { it.minutes != 0L }
         val adj = ds.adjustments.map { AccountMovement(it.date, it.minutes, it.note, it.id) }
         var sum = 0L
@@ -192,8 +218,8 @@ class Calculator(private val zone: ZoneId) {
 
     fun weekMinutes(ds: Dataset, now: Long): Long {
         val today = dateOf(now)
-        val monday = today.with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
-        return minutesBetween(ds, monday, today, now)
+        val first = java.time.DayOfWeek.of(Countries[ds.settings.country]?.firstDay ?: 1)
+        return minutesBetween(ds, today.with(TemporalAdjusters.previousOrSame(first)), today, now)
     }
 
     fun overlaps(shifts: List<Shift>, now: Long): List<Overlap> {
@@ -238,30 +264,30 @@ class Calculator(private val zone: ZoneId) {
 
     /** Prüft eine Schicht vor dem direkten Speichern. Gibt eine Fehlermeldung zurück oder null. */
     fun validate(shift: Shift, others: List<Shift>, now: Long): String? {
-        if (shift.end != null && shift.end <= shift.start) return "Das Ende liegt vor dem Beginn."
-        if (shift.end != null && shift.end - shift.start < MIN_SHIFT_MILLIS) return "Eine Schicht muss mindestens 1 Minute dauern."
+        if (shift.end != null && shift.end <= shift.start) return tr("The end is before the start.")
+        if (shift.end != null && shift.end - shift.start < MIN_SHIFT_MILLIS) return tr("A shift must last at least 1 minute.")
         if (shift.end != null && ChronoUnit.HOURS.between(Instant.ofEpochMilli(shift.start), Instant.ofEpochMilli(shift.end)) > 24)
-            return "Eine Schicht kann höchstens 24 Stunden dauern."
-        if (shift.start > now + 60_000) return "Die Schicht beginnt in der Zukunft."
+            return tr("A shift can last at most 24 hours.")
+        if (shift.start > now + 60_000) return tr("The shift starts in the future.")
         val total = (shift.end ?: now) - shift.start
-        if (shift.breakMillis(now) > total) return "Die Pausen sind länger als die Schicht."
+        if (shift.breakMillis(now) > total) return tr("The breaks are longer than the shift.")
         val sEndBreaks = shift.end ?: now
         val timed = shift.breaks.filter { it.start != null }.sortedBy { it.start }
         for (b in timed) {
             val bs = b.start!!
             val be = b.end
-            if (be != null && be <= bs) return "Eine Pause endet vor ihrem Beginn (${Format.time(bs, zone)})."
+            if (be != null && be <= bs) return tr("A break ends before it begins ({0}).", Format.time(bs, zone))
             if (bs < shift.start || (be ?: bs) > sEndBreaks)
-                return "Die Pause um ${Format.time(bs, zone)} liegt nicht innerhalb der Schicht."
+                return tr("The break at {0} is not within the shift.", Format.time(bs, zone))
         }
         timed.zipWithNext().firstOrNull { (a, b) -> (a.end ?: now) > b.start!! }?.let { (_, b) ->
-            return "Pausen überschneiden sich (${Format.time(b.start!!, zone)})."
+            return tr("Breaks overlap ({0}).", Format.time(b.start!!, zone))
         }
         val rest = others.filter { it.id != shift.id }
-        if (shift.running && rest.any { it.running }) return "Es läuft schon eine Schicht."
+        if (shift.running && rest.any { it.running }) return tr("A shift is already running.")
         val sEnd = shift.end ?: now
         val clash = rest.firstOrNull { o -> shift.start < (o.end ?: now) && o.start < sEnd }
-        if (clash != null) return "Überschneidet sich mit der Schicht am ${Format.dateTime(clash.start, zone)}."
+        if (clash != null) return tr("Overlaps with the shift on {0}.", Format.dateTime(clash.start, zone))
         return null
     }
 
@@ -315,6 +341,7 @@ class Calculator(private val zone: ZoneId) {
         if (now < start + graceMinutes * 60_000L) return null
         if (ds.shifts.any { dateOf(it.start) == today || (it.end ?: now) > start && it.start < now }) return null
         if (ds.absences.any { it.date == today.toString() }) return null
+        if (today in Countries.holidays(ds.settings.country, ds.settings.region)) return null
         return wd
     }
 

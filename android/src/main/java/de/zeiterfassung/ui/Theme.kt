@@ -1,5 +1,7 @@
 package de.zeiterfassung.ui
 
+import de.zeiterfassung.shared.tr
+import de.zeiterfassung.shared.trKey
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -92,12 +94,12 @@ data class Akzent(
 )
 
 val AKZENTE = listOf(
-    Akzent("gruen", "Grün", Color(0xFF1E6B3B), Color(0xFFCDEBD5), Color(0xFF8FD3A6), Color(0xFF1F5233)),
-    Akzent("petrol", "Petrol", Color(0xFF00686D), Color(0xFFC3EBEC), Color(0xFF7FD3D6), Color(0xFF0B4F53)),
-    Akzent("blau", "Blau", Color(0xFF1F5CA6), Color(0xFFD5E3F8), Color(0xFF9EC3F3), Color(0xFF1C4372)),
-    Akzent("lila", "Lila", Color(0xFF6747A6), Color(0xFFE5DBF8), Color(0xFFCBB7F5), Color(0xFF47317C)),
-    Akzent("beere", "Beere", Color(0xFFA42F57), Color(0xFFF8D8E2), Color(0xFFF3A8C0), Color(0xFF762342)),
-    Akzent("orange", "Orange", Color(0xFF9C4E0B), Color(0xFFFBDFC6), Color(0xFFF4B37C), Color(0xFF6B380C)),
+    Akzent("gruen", trKey("Green"), Color(0xFF1E6B3B), Color(0xFFCDEBD5), Color(0xFF8FD3A6), Color(0xFF1F5233)),
+    Akzent("petrol", trKey("Petrol"), Color(0xFF00686D), Color(0xFFC3EBEC), Color(0xFF7FD3D6), Color(0xFF0B4F53)),
+    Akzent("blau", trKey("Blue"), Color(0xFF1F5CA6), Color(0xFFD5E3F8), Color(0xFF9EC3F3), Color(0xFF1C4372)),
+    Akzent("lila", trKey("Purple"), Color(0xFF6747A6), Color(0xFFE5DBF8), Color(0xFFCBB7F5), Color(0xFF47317C)),
+    Akzent("beere", trKey("Berry"), Color(0xFFA42F57), Color(0xFFF8D8E2), Color(0xFFF3A8C0), Color(0xFF762342)),
+    Akzent("orange", trKey("Orange"), Color(0xFF9C4E0B), Color(0xFFFBDFC6), Color(0xFFF4B37C), Color(0xFF6B380C)),
 )
 
 /** Farben vom Hintergrundbild (ab Android 12). */

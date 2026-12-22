@@ -1,0 +1,17 @@
+name: Translation or country data
+description: A text reads wrong, or a holiday or rule is missing
+labels: [translation]
+body:
+  - type: input
+    id: place
+    attributes:
+      label: Language or country
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What is wrong, and what should it say?
+      description: For holidays and break rules, please add a link to an official source.
+    validations:
+      required: true

@@ -1,5 +1,6 @@
 package de.zeiterfassung.data
 
+import de.zeiterfassung.shared.tr
 import android.content.Context
 import de.zeiterfassung.db.AppDb
 import de.zeiterfassung.db.MetaEntity
@@ -179,11 +180,11 @@ class LocalStore(private val context: Context, db: AppDb) {
         note: String,
         endNextDay: Boolean = false,
     ): String? {
-        val startMillis = parseDateTime(dateIso, startHHMM) ?: return "Bitte Datum und Beginn angeben."
+        val startMillis = parseDateTime(dateIso, startHHMM) ?: return tr("Please enter date and start.")
         // Schichten dürfen über Mitternacht gehen: [endNextDay] adds einen Tag zum Ende.
         val endMillis = if (endHHMM.isBlank()) null
             else parseDateTime(dateIso, endHHMM)?.let { if (endNextDay) it + 86_400_000L else it }
-        if (endHHMM.isNotBlank() && endMillis == null) return "Bitte eine gültige Endzeit angeben."
+        if (endHHMM.isNotBlank() && endMillis == null) return tr("Please enter a valid end time.")
         val id = existing?.id ?: UUID.randomUUID().toString()
         // Pausen mit Uhrzeit. Liegt eine Uhrzeit vor dem Schichtbeginn, gehört sie
         // zum Folgetag (Schicht über Mitternacht).
@@ -192,8 +193,8 @@ class LocalStore(private val context: Context, db: AppDb) {
         val breaks = mutableListOf<Break>()
         pausen.forEachIndexed { i, p ->
             if (p.von.isBlank() && p.bis.isBlank()) return@forEachIndexed
-            val von = pausenZeit(p.von) ?: return "Pause ${i + 1}: bitte eine gültige Anfangszeit angeben."
-            val bis = pausenZeit(p.bis) ?: return "Pause ${i + 1}: bitte eine gültige Endzeit angeben."
+            val von = pausenZeit(p.von) ?: return tr("Break {0}: please enter a valid start time.", i + 1)
+            val bis = pausenZeit(p.bis) ?: return tr("Break {0}: please enter a valid end time.", i + 1)
             breaks += Break(start = von, end = bis)
         }
         if (pauseOhneUhrzeitMinuten > 0) breaks += Break(minutes = pauseOhneUhrzeitMinuten)
@@ -247,9 +248,9 @@ class LocalStore(private val context: Context, db: AppDb) {
     // ---------- Lohnregeln, Buchungen, Zahlungen, Einstellungen ----------
 
     suspend fun saveWageRule(rule: WageRule): String? {
-        if (rule.validFrom.isBlank()) return "Bitte ein Gültig-ab-Datum angeben."
-        if (rule.amountCents < 0) return "Der Betrag darf nicht negativ sein."
-        if (rule.capMinutes <= 0) return "Die Grenze muss größer als 0 Stunden sein."
+        if (rule.validFrom.isBlank()) return tr("Please enter a valid-from date.")
+        if (rule.amountCents < 0) return tr("The amount must not be negative.")
+        if (rule.capMinutes <= 0) return tr("The limit must be greater than 0 hours.")
         writeRecord(RecordTypes.WAGE, rule.id, rule)
         return null
     }
@@ -257,7 +258,7 @@ class LocalStore(private val context: Context, db: AppDb) {
     suspend fun deleteWageRule(id: String) = writeTombstone(RecordTypes.WAGE, id)
 
     suspend fun saveAdjustment(adj: OvertimeAdjustment): String? {
-        if (adj.minutes == 0L) return "Die Stunden dürfen nicht 0 sein."
+        if (adj.minutes == 0L) return tr("The hours must not be 0.")
         writeRecord(RecordTypes.ADJUSTMENT, adj.id, adj)
         return null
     }
@@ -270,8 +271,8 @@ class LocalStore(private val context: Context, db: AppDb) {
     }
 
     suspend fun saveAbsence(absence: Absence): String? {
-        if (runCatching { java.time.LocalDate.parse(absence.date) }.isFailure) return "Bitte ein gültiges Datum angeben."
-        if (absence.minutes < 0) return "Die Stunden dürfen nicht negativ sein."
+        if (runCatching { java.time.LocalDate.parse(absence.date) }.isFailure) return tr("Please enter a valid date.")
+        if (absence.minutes < 0) return tr("The hours must not be negative.")
         writeRecord(RecordTypes.ABSENCE, absence.id, absence)
         return null
     }
@@ -365,7 +366,7 @@ class LocalStore(private val context: Context, db: AppDb) {
     fun formatMinutes(minutes: Long): String = Format.hm(minutes)
 
     fun wageTypeLabel(type: WageType): String =
-        if (type == WageType.HOURLY) "Stundenlohn" else "Monatsgehalt"
+        if (type == WageType.HOURLY) tr("Hourly wage") else tr("Monthly salary")
 }
 
 /** Eine Pause, wie sie im Dialog eingegeben wird: Uhrzeiten als "HH:MM". */

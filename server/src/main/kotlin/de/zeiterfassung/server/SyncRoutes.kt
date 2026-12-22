@@ -1,5 +1,6 @@
 package de.zeiterfassung.server
 
+import de.zeiterfassung.shared.tr
 import de.zeiterfassung.shared.SyncRequest
 import de.zeiterfassung.shared.SyncResponse
 import io.ktor.server.request.receive
@@ -22,7 +23,7 @@ fun Route.syncRoutes(app: App) {
     get("/sync") {
         call.auth(app)
         val since = call.request.queryParameters["since"]?.toLongOrNull() ?: 0L
-        if (since < 0) badRequest("Ungültiger Sync-Stand (since).")
+        if (since < 0) badRequest(tr("Invalid sync state (since)."))
         call.respond(SyncResponse(app.db.currentRev(), app.db.recordsSince(since)))
     }
 }

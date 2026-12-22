@@ -1,5 +1,6 @@
 package de.zeiterfassung.ui
 
+import de.zeiterfassung.shared.tr
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -40,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.zeiterfassung.R
 import de.zeiterfassung.ui.screens.CalendarScreen
+import de.zeiterfassung.ui.screens.Einrichtung
 import de.zeiterfassung.ui.screens.MoreScreen
 import de.zeiterfassung.ui.screens.MonthsScreen
 import de.zeiterfassung.ui.screens.TodayScreen
@@ -56,6 +58,7 @@ class MainActivity : ComponentActivity() {
         ) {
             requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        val formats = (application as de.zeiterfassung.App).controller.formats()
         setContent {
             val vm: AppViewModel = viewModel()
             val state by vm.state.collectAsStateWithLifecycle()
@@ -70,6 +73,8 @@ class MainActivity : ComponentActivity() {
                         else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
                     )
                 }
+                // Texts are read while drawing, so a new language needs a fresh activity.
+                LaunchedEffect(state.formats) { if (state.loaded && state.formats != formats) recreate() }
                 MainScaffold(vm)
             }
         }
@@ -87,12 +92,28 @@ private fun MainScaffold(vm: AppViewModel) {
     }
 
     val tabs = listOf(
-        Triple("Heute", R.drawable.ic_tab_today, 0),
-        Triple("Kalender", R.drawable.ic_tab_calendar, 1),
-        Triple("Monate", R.drawable.ic_tab_months, 2),
-        Triple("Mehr", R.drawable.ic_tab_more, 3),
+        Triple(tr("Today"), R.drawable.ic_tab_today, 0),
+        Triple(tr("Calendar"), R.drawable.ic_tab_calendar, 1),
+        Triple(tr("Months"), R.drawable.ic_tab_months, 2),
+        Triple(tr("More"), R.drawable.ic_tab_more, 3),
     )
     val breit = isWide()
+
+    // First start: -1 = not decided yet, 0 to 2 = setup step, 3 = done.
+    var setup by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(state.loaded, state.needsSetup, state.loggedIn) {
+        if (!state.loaded) return@LaunchedEffect
+        if (setup == -1) setup = if (state.needsSetup) 0 else 3
+        // Signed in to a server that already has data: nothing left to set up.
+        else if (setup == 0 && !state.needsSetup && state.loggedIn) setup = 3
+    }
+    if (setup < 3) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+        ) { padding -> if (setup >= 0) Einrichtung(vm, state, setup, { setup = it }, Modifier.padding(padding)) }
+        return
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

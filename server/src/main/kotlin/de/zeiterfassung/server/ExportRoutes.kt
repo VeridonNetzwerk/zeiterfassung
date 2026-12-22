@@ -1,5 +1,6 @@
 package de.zeiterfassung.server
 
+import de.zeiterfassung.shared.tr
 import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -19,7 +20,7 @@ fun Route.exportRoutes(app: App) {
         val bytes = app.export.monthPdf(app.dataset(), ym, app.clock())
         call.response.header(
             HttpHeaders.ContentDisposition,
-            ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, "Arbeitszeit-$ym.pdf").toString()
+            ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, "working-time-$ym.pdf").toString()
         )
         call.respondBytes(bytes, ContentType.Application.Pdf)
     }
@@ -30,7 +31,7 @@ fun Route.exportRoutes(app: App) {
         val csv = app.export.csv(app.dataset(), ym.atDay(1), ym.atEndOfMonth(), app.clock())
         call.response.header(
             HttpHeaders.ContentDisposition,
-            ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, "Arbeitszeit-$ym.csv").toString()
+            ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, "working-time-$ym.csv").toString()
         )
         call.respondText(csv, ContentType.Text.CSV.withParameter("charset", "utf-8"))
     }
@@ -38,18 +39,18 @@ fun Route.exportRoutes(app: App) {
     get("/export/csv") {
         call.auth(app)
         val from = runCatching { LocalDate.parse(call.request.queryParameters["from"]) }
-            .getOrElse { badRequest("Ungültiges Startdatum (erwartet JJJJ-MM-TT).") }
+            .getOrElse { badRequest(tr("Invalid start date (expected YYYY-MM-DD).")) }
         val to = runCatching { LocalDate.parse(call.request.queryParameters["to"]) }
-            .getOrElse { badRequest("Ungültiges Enddatum (erwartet JJJJ-MM-TT).") }
-        if (to.isBefore(from)) badRequest("Das Enddatum liegt vor dem Startdatum.")
+            .getOrElse { badRequest(tr("Invalid end date (expected YYYY-MM-DD).")) }
+        if (to.isBefore(from)) badRequest(tr("The end date is before the start date."))
         val csv = app.export.csv(app.dataset(), from, to, app.clock())
         call.response.header(
             HttpHeaders.ContentDisposition,
-            ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, "Arbeitszeit-$from-bis-$to.csv").toString()
+            ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, "working-time-$from-to-$to.csv").toString()
         )
         call.respondText(csv, ContentType.Text.CSV.withParameter("charset", "utf-8"))
     }
 }
 
 private fun parseMonth(raw: String?): YearMonth =
-    runCatching { YearMonth.parse(raw) }.getOrElse { badRequest("Ungültiger Monat (erwartet JJJJ-MM).") }
+    runCatching { YearMonth.parse(raw) }.getOrElse { badRequest(tr("Invalid month (expected YYYY-MM).")) }

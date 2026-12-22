@@ -350,7 +350,7 @@ body {
 
 /* ---------- Buttons ---------- */
 
-.btn {
+.btn, .btn-weise {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -368,7 +368,7 @@ body {
 }
 
 .btn:hover { filter: brightness(1.12); }
-.btn:disabled { opacity: 0.5; cursor: default; }
+.btn:disabled, .btn-weise:disabled { opacity: 0.5; cursor: default; }
 
 .btn-weise {
   background: var(--surface);
@@ -385,6 +385,8 @@ body {
 }
 
 .btn-gefahr:hover { filter: brightness(0.97); }
+
+.btn-weise.links { align-self: flex-start; justify-self: start; }
 
 .btn-klein {
   padding: 5px 12px;
@@ -993,3 +995,9 @@ dialog.app_hinweis { max-width: 360px; }
 .farbe[aria-pressed="true"] { border: 2px solid var(--text); font-weight: 600; }
 .farbe:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .farbe_punkt { width: 22px; height: 22px; border-radius: 50%; display: inline-block; }
+
+/* Feiertage im Kalender und die Einrichtung beim ersten Start */
+.tagzelle.feiertag { color: var(--red, #b3261e); font-weight: 700; }
+.feiertag_name { color: var(--red, #b3261e); margin: 0 0 8px; }
+.einrichtung { max-width: 720px; margin: 0 auto; padding: 32px 16px 48px; display: grid; gap: 16px; }
+.einrichtung h1, .einrichtung .hint { margin: 0; }

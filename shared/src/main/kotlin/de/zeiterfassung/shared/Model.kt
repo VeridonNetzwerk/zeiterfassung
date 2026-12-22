@@ -103,7 +103,11 @@ data class WorkDay(
 )
 
 @Serializable
-enum class AbsenceKind { SICK, VACATION }
+enum class AbsenceKind {
+    SICK, VACATION,
+    /** Bezahlter Feiertag; wird berechnet und nie gespeichert. */
+    HOLIDAY,
+}
 
 /**
  * Ein Tag, an dem nicht gearbeitet wurde, der aber bezahlt zählt (Krankheit, Urlaub).
@@ -121,7 +125,7 @@ data class Absence(
 @Serializable
 data class AppSettings(
     val id: String = "global",
-    val employerName: String = "Arbeitgeber",
+    val employerName: String = "",
     val reminderHours: Int = 9,
     /** Normale Arbeitszeiten, je Wochentag höchstens ein Eintrag. Leer = kein Plan. */
     val schedule: List<WorkDay> = emptyList(),
@@ -131,6 +135,17 @@ data class AppSettings(
     val autoBreakAfterMinutes: Int = 0,
     /** Nachfragen, wenn laut Plan gearbeitet werden sollte, aber nichts erfasst ist. */
     val missedShiftReminder: Boolean = true,
+    /** Sprachcode aus I18n.LANGUAGES; leer = Sprache des Geräts. */
+    val language: String = "",
+    /** Land (ISO 3166-1, "DE") und Region ("BY"); leer = noch nicht eingerichtet bzw. ganzes Land. */
+    val country: String = "",
+    val region: String = "",
+    /** Währung (ISO 4217); leer = Währung des Landes. */
+    val currency: String = "",
+    /** Ab diesem Datum zählen Feiertage an Arbeitstagen wie gearbeitet; leer = sie zählen nicht. */
+    val holidaysPaidFrom: String = "",
+    /** Zeitzone ("Europe/Berlin"), nach der der Server Tage und Monate zuordnet; leer = die des Servers. */
+    val timeZone: String = "",
 )
 
 object RecordTypes {

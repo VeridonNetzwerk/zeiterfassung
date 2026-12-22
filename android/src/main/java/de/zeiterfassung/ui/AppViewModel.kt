@@ -1,5 +1,6 @@
 package de.zeiterfassung.ui
 
+import de.zeiterfassung.shared.tr
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -23,6 +24,12 @@ import kotlinx.coroutines.launch
 
 /** Alles, was die UI gleichzeitig anzeigen braucht. */
 data class UiState(
+    /** False until the database has been read for the first time. */
+    val loaded: Boolean = false,
+    /** Fresh install: nothing recorded and no country chosen yet. */
+    val needsSetup: Boolean = false,
+    /** Changes with language, country or currency; the activity then restarts. */
+    val formats: String = "",
     val dataset: Dataset = Dataset(),
     val outboxCount: Int = 0,
     val lastSyncAt: Long? = null,
@@ -70,7 +77,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ) { accent, loggedIn, themeMode, dismissed -> Anzeige(accent, loggedIn, themeMode, dismissed) },
     ) { meta, display ->
         UiState(
-            dataset = meta.dataset,
+            loaded = true,
+            needsSetup = meta.dataset.isEmpty && meta.dataset.settings.country.isBlank(),
+            dataset = controller.present(meta.dataset),
+            formats = controller.formats(),
             outboxCount = meta.outboxCount,
             lastSyncAt = meta.lastSyncAt?.toLongOrNull(),
             lastSyncError = meta.lastError?.takeIf { it.isNotEmpty() },
@@ -100,14 +110,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clockOut() {
         val running = state.value.dataset.shifts.firstOrNull { it.running }
         if (running != null && System.currentTimeMillis() - running.start < de.zeiterfassung.shared.MIN_SHIFT_MILLIS) {
-            _messages.tryEmit("Eine Schicht muss mindestens 1 Minute dauern. Zum Verwerfen den Mülleimer oben rechts benutzen.")
+            _messages.tryEmit(tr("A shift must last at least 1 minute. To discard it, use the trash can at the top right."))
             return
         }
         controller.clockOut()
     }
 
     fun discardRunning() {
-        viewModelScope.launch { _messages.emit(controller.discardRunning() ?: "Schicht verworfen.") }
+        viewModelScope.launch { _messages.emit(controller.discardRunning() ?: tr("Shift discarded.")) }
     }
     fun togglePause() = controller.togglePause()
 
@@ -130,9 +140,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun savePayment(yearMonth: String, euroInput: String?, dateIso: String?, note: String) {
         viewModelScope.launch {
-            val cents = euroInput?.let { Format.parseEuro(it) }
+            val cents = euroInput?.let { Format.parseMoney(it) }
             if (euroInput != null && cents == null) {
-                _messages.emit("Der Betrag konnte nicht gelesen werden.")
+                _messages.emit(tr("The amount could not be read."))
                 return@launch
             }
             val error = controller.savePayment(yearMonth, cents, dateIso?.takeIf { it.isNotBlank() }, note)
@@ -144,7 +154,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val minutes = Format.parseHours(hoursInput)
             if (minutes == null) {
-                _messages.emit("Bitte Stunden im Format 8:30 oder −7 eingeben.")
+                _messages.emit(tr("Please enter hours in the format 8:30 or −7."))
                 return@launch
             }
             val error = controller.saveAdjustment(dateIso, minutes, note)
@@ -158,14 +168,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveWageRule(validFrom: String, type: WageType, amountInput: String, capHoursInput: String) {
         viewModelScope.launch {
-            val cents = Format.parseEuro(amountInput)
+            val cents = Format.parseMoney(amountInput)
             if (cents == null) {
-                _messages.emit("Der Betrag konnte nicht gelesen werden.")
+                _messages.emit(tr("The amount could not be read."))
                 return@launch
             }
             val cap = capHoursInput.toLongOrNull()
             if (cap == null || cap <= 0) {
-                _messages.emit("Bitte die Grenze in Stunden angeben (z. B. 35).")
+                _messages.emit(tr("Please enter the limit in hours (e.g. 35)."))
                 return@launch
             }
             val error = controller.saveWageRule(validFrom, type, cents, cap)
@@ -181,7 +191,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val hours = reminderHoursInput.toIntOrNull()
             if (hours == null || hours !in 1..24) {
-                _messages.emit("Die Erinnerungsdauer muss zwischen 1 und 24 Stunden liegen.")
+                _messages.emit(tr("The reminder duration must be between 1 and 24 hours."))
                 return@launch
             }
             val error = controller.saveSettings(employerName, hours)
@@ -193,35 +203,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Arbeitsplan, Krank/Urlaub, vergessene Schicht ----------
 
+    /** Language, country and currency; the time zone always comes from the phone. */
+    fun saveRegion(language: String, country: String, region: String, currency: String, holidaysPaid: Boolean, onSaved: () -> Unit) {
+        viewModelScope.launch {
+            val error = controller.saveRegion(language, country, region, currency, holidaysPaid)
+            if (error == null) onSaved()
+            _messages.emit(error ?: tr("Saved."))
+        }
+    }
+
     /** [tage]: Wochentag 1–7 → (von, bis) als "HH:MM"; nur aktive Tage. */
-    fun saveSchedule(tage: Map<Int, Pair<String, String>>, autoBreakInput: String, afterHoursInput: String, reminder: Boolean) {
+    fun saveSchedule(tage: Map<Int, Pair<String, String>>, autoBreakInput: String, afterHoursInput: String, reminder: Boolean, onSaved: () -> Unit = {}) {
         viewModelScope.launch {
             val plan = mutableListOf<de.zeiterfassung.shared.WorkDay>()
             for ((day, zeiten) in tage.toSortedMap()) {
                 val von = de.zeiterfassung.ui.parseUhrzeit(zeiten.first)
                 val bis = de.zeiterfassung.ui.parseUhrzeit(zeiten.second)
                 if (von == null || bis == null) {
-                    _messages.emit("${Format.weekdayName(day)}: bitte Beginn und Ende angeben (z. B. 08:00).")
+                    _messages.emit(tr("{0}: please specify start and end (e.g. 08:00).", Format.weekdayName(day)))
                     return@launch
                 }
                 if (von == bis) {
-                    _messages.emit("${Format.weekdayName(day)}: Beginn und Ende sind gleich.")
+                    _messages.emit(tr("{0}: start and end are the same.", Format.weekdayName(day)))
                     return@launch
                 }
                 plan += de.zeiterfassung.shared.WorkDay(day, de.zeiterfassung.ui.uhrzeitText(von.first, von.second), de.zeiterfassung.ui.uhrzeitText(bis.first, bis.second))
             }
             val pause = autoBreakInput.trim().ifEmpty { "0" }.toIntOrNull()
             if (pause == null || pause !in 0..240) {
-                _messages.emit("Die automatische Pause muss zwischen 0 und 240 Minuten liegen.")
+                _messages.emit(tr("The automatic break must be between 0 and 240 minutes."))
                 return@launch
             }
             val ab = Format.parseHours(afterHoursInput.trim().ifEmpty { "0" })
             if (ab == null || ab < 0 || ab > 24 * 60) {
-                _messages.emit("„Ab Schichtlänge“ bitte in Stunden angeben, z. B. 6 oder 0.")
+                _messages.emit(tr("Please enter “From shift length” in hours, e.g. 6 or 0."))
                 return@launch
             }
             val error = controller.saveSchedule(plan, pause, ab.toInt(), reminder)
-            _messages.emit(error ?: "Arbeitsplan gespeichert.")
+            if (error == null) onSaved()
+            _messages.emit(error ?: tr("Work schedule saved."))
         }
     }
 
@@ -229,20 +249,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val minutes = if (hoursInput.isBlank()) null else Format.parseHours(hoursInput)
             if (hoursInput.isNotBlank() && (minutes == null || minutes < 0)) {
-                _messages.emit("Bitte Stunden pro Tag im Format 6 oder 6:30 eingeben.")
+                _messages.emit(tr("Please enter hours per day in the format 6 or 6:30."))
                 return@launch
             }
             val error = controller.addAbsences(fromIso, toIso, kind, minutes, note)
-            _messages.emit(error ?: if (kind == de.zeiterfassung.shared.AbsenceKind.SICK) "Krank eingetragen." else "Urlaub eingetragen.")
+            _messages.emit(error ?: if (kind == de.zeiterfassung.shared.AbsenceKind.SICK) tr("Sick day recorded.") else tr("Vacation recorded."))
         }
     }
 
     fun deleteAbsence(id: String) {
-        viewModelScope.launch { _messages.emit(controller.deleteAbsence(id) ?: "Eintrag gelöscht.") }
+        viewModelScope.launch { _messages.emit(controller.deleteAbsence(id) ?: tr("Entry deleted.")) }
     }
 
     fun fillStandardToday() {
-        viewModelScope.launch { _messages.emit(controller.fillStandardToday() ?: "Standardzeit eingetragen.") }
+        viewModelScope.launch { _messages.emit(controller.fillStandardToday() ?: tr("Usual hours recorded.")) }
     }
 
     fun dismissMissedToday() {
@@ -254,7 +274,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (changes.isEmpty()) return
         viewModelScope.launch {
             val error = controller.changeStamps(shiftId, changes)
-            _messages.emit(error ?: "Zeit geändert.")
+            _messages.emit(error ?: tr("Time changed."))
         }
     }
 
@@ -265,14 +285,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         viewModelScope.launch {
             val error = controller.deleteWorkSegment(shiftId, vonKind, vonIndex, bisKind, bisIndex)
-            _messages.emit(error ?: "Abschnitt gelöscht.")
+            _messages.emit(error ?: tr("Segment deleted."))
         }
     }
 
     fun deleteBreak(shiftId: String, breakIndex: Int) {
         viewModelScope.launch {
             val error = controller.deleteBreak(shiftId, breakIndex)
-            _messages.emit(error ?: "Pause gelöscht.")
+            _messages.emit(error ?: tr("Break deleted."))
         }
     }
 
@@ -281,11 +301,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun login(serverUrl: String, username: String, password: String) {
         viewModelScope.launch {
             if (serverUrl.isBlank() || username.isBlank() || password.isBlank()) {
-                _messages.emit("Bitte Adresse, Benutzername und Passwort angeben.")
+                _messages.emit(tr("Please specify address, username, and password."))
                 return@launch
             }
             val error = controller.login(serverUrl, username, password)
-            _messages.emit(error ?: "Angemeldet. Gerätetoken sicher gespeichert.")
+            _messages.emit(error ?: tr("Signed in. Device token saved securely."))
         }
     }
 
@@ -293,7 +313,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val result = controller.syncDirect()
             val message = when (result) {
-                is SyncResult.Ok -> "Sync abgeschlossen (Rev ${result.rev})."
+                is SyncResult.Ok -> tr("Sync complete (Rev {0}).", result.rev)
                 is SyncResult.NotLoggedIn -> result.message
                 is SyncResult.NetworkError -> result.message
                 is SyncResult.ServerError -> result.message

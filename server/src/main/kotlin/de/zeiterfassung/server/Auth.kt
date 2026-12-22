@@ -1,5 +1,6 @@
 package de.zeiterfassung.server
 
+import de.zeiterfassung.shared.tr
 import at.favre.lib.crypto.bcrypt.BCrypt
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -54,8 +55,8 @@ object PasswordRules {
     const val MIN_LENGTH = 10
 
     fun check(pw: String): String? = when {
-        pw.length < MIN_LENGTH -> "Das Passwort muss mindestens $MIN_LENGTH Zeichen haben."
-        pw.length > 200 -> "Das Passwort ist zu lang."
+        pw.length < MIN_LENGTH -> tr("The password must have at least {0} characters.", MIN_LENGTH)
+        pw.length > 200 -> tr("The password is too long.")
         else -> null
     }
 }

@@ -1,5 +1,6 @@
 package de.zeiterfassung.ui.screens
 
+import de.zeiterfassung.shared.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -65,7 +66,7 @@ fun MonthsScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier
         .sortedBy { it.start }
 
     // Eingabefelder für „Ausgezahlt"
-    var euroInput by remember(month) { mutableStateOf(summary.receivedCents?.let { euroText(it) } ?: "") }
+    var euroInput by remember(month) { mutableStateOf(summary.receivedCents?.let { Format.moneyInput(it) } ?: "") }
     var dateInput by remember(month) { mutableStateOf(summary.receivedDate ?: "") }
     var noteInput by remember(month) { mutableStateOf(summary.paymentNote) }
 
@@ -77,7 +78,7 @@ fun MonthsScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier
         ) {
             TextButton(onClick = { month = month.minusMonths(1) }) { Text("‹", fontSize = 30.sp) }
             Text(
-                Format.monthName(month) + if (summary.closed) "" else "  ·  läuft noch",
+                Format.monthName(month) + if (summary.closed) "" else "  ·  " + tr("still running"),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -102,25 +103,22 @@ fun MonthsScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Ausgezahlt", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(tr("Paid out"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = euroInput, onValueChange = { euroInput = it },
-                    label = { Text("Betrag (€)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    label = { Text(tr("Amount ({0})", Format.currencySymbol)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = dateInput, onValueChange = { dateInput = it },
-                    label = { Text("Datum (JJJJ-MM-TT)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                )
+                de.zeiterfassung.ui.DatumFeld(tr("Date"), dateInput, { dateInput = it }, Modifier.fillMaxWidth())
                 OutlinedTextField(
                     value = noteInput, onValueChange = { noteInput = it },
-                    label = { Text("Notiz") }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text(tr("Note")) }, modifier = Modifier.fillMaxWidth(),
                 )
                 Button(
                     onClick = { vm.savePayment(month.toString(), euroInput.ifBlank { null }, dateInput, noteInput) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
                 ) {
-                    Text(if (summary.receivedCents != null) "Auszahlung ändern" else "Auszahlung eintragen")
+                    Text(if (summary.receivedCents != null) tr("Change payment") else tr("Add payment"))
                 }
             }
         }
@@ -133,22 +131,22 @@ fun MonthsScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
             Column(Modifier.padding(16.dp)) {
-                Text("Schichten", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(tr("Shifts"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 if (shifts.isEmpty()) {
-                    Text("Keine Schichten in diesem Monat.", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("No shifts in this month."), style = MaterialTheme.typography.bodyMedium)
                 }
                 shifts.forEach { shift ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 Format.date(shift.start, zone) + "  ·  " + Format.time(shift.start, zone) +
-                                    " – " + (shift.end?.let { Format.time(it, zone) } ?: "läuft"),
+                                    " – " + (shift.end?.let { Format.time(it, zone) } ?: tr("running")),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             val pausen = Format.breaks(shift, zone)
                             Text(
-                                if (pausen.isEmpty()) "ohne Pause" else "Pause $pausen",
+                                if (pausen.isEmpty()) tr("without break") else tr("Break {0}", pausen),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                             )
@@ -171,18 +169,18 @@ private fun Summary(summary: MonthSummary, calc: Calculator) {
     val gelb = kontoGelb()
 
     Text(
-        "Gearbeitet: " + Format.hm(summary.workedMinutes) + " h",
+        tr("Worked: {0} h", Format.hm(summary.workedMinutes)),
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.SemiBold,
     )
     if (summary.absenceMinutes > 0) {
         val teile = listOfNotNull(
-            summary.sickDays.takeIf { it > 0 }?.let { "$it ${if (it == 1) "Tag" else "Tage"} krank" },
-            summary.vacationDays.takeIf { it > 0 }?.let { "$it ${if (it == 1) "Tag" else "Tage"} Urlaub" },
+            summary.sickDays.takeIf { it > 0 }?.let { tr("Sick days: {0}", it) },
+            summary.vacationDays.takeIf { it > 0 }?.let { tr("Vacation days: {0}", it) },
+            summary.holidayDays.takeIf { it > 0 }?.let { tr("Holidays: {0}", it) },
         )
         Text(
-            "Dazu " + Format.hm(summary.absenceMinutes) + " h (" + teile.joinToString(", ") + ") · zusammen " +
-                Format.hm(summary.totalMinutes) + " h",
+            tr("Plus {0} h ({1}) · total {2} h", Format.hm(summary.absenceMinutes), teile.joinToString(", "), Format.hm(summary.totalMinutes)),
             style = MaterialTheme.typography.bodyMedium,
             color = kontoText(),
         )
@@ -210,13 +208,13 @@ private fun Summary(summary: MonthSummary, calc: Calculator) {
     Spacer(Modifier.height(4.dp))
     Row(modifier = Modifier.fillMaxWidth()) {
         Text(
-            Format.hm(summary.payableMinutes) + " h auszahlbar",
+            tr("{0} h payable", Format.hm(summary.payableMinutes)),
             style = MaterialTheme.typography.bodySmall,
             color = gruen,
             modifier = Modifier.weight(1f),
         )
         Text(
-            Format.hm(summary.toAccountMinutes) + " h aufs Konto",
+            tr("{0} h to overtime", Format.hm(summary.toAccountMinutes)),
             style = MaterialTheme.typography.bodySmall,
             color = kontoText(),
         )
@@ -224,7 +222,7 @@ private fun Summary(summary: MonthSummary, calc: Calculator) {
     val cap = summary.capMinutes
     if (cap != null) {
         Text(
-            "Grenze: " + Format.hm(cap) + " h pro Monat",
+            tr("Limit: {0} h per month", Format.hm(cap)),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
@@ -234,15 +232,15 @@ private fun Summary(summary: MonthSummary, calc: Calculator) {
     HorizontalDivider()
     Spacer(Modifier.height(10.dp))
 
-    val expectedText = summary.expectedCents?.let { Format.euro(it) } ?: "noch offen (keine Lohnregel bzw. kein Betrag)"
-    Text("Zu erwarten: " + expectedText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    val expectedText = summary.expectedCents?.let { Format.money(it) } ?: tr("unknown (no wage rule or amount)")
+    Text(tr("Expected: {0}", expectedText), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     if (summary.wageType == WageType.SALARY) {
-        Text("Monatsgehalt – Differenz nur in €.", style = MaterialTheme.typography.bodySmall)
+        Text(tr("Monthly salary: the difference is only shown as an amount."), style = MaterialTheme.typography.bodySmall)
     }
 
     Spacer(Modifier.height(6.dp))
-    val receivedText = summary.receivedCents?.let { Format.euro(it) } ?: "nicht eingetragen"
-    Text("Ausgezahlt: " + receivedText + (summary.receivedDate?.let { " am " + it } ?: ""))
+    val receivedText = summary.receivedCents?.let { Format.money(it) } ?: tr("not entered")
+    Text(summary.receivedDate?.let { tr("Paid out: {0} on {1}", receivedText, Format.isoDate(it)) } ?: tr("Paid out: {0}", receivedText))
 
     val missing = summary.missingMinutes
     summary.differenceCents?.let { diff ->
@@ -250,13 +248,8 @@ private fun Summary(summary: MonthSummary, calc: Calculator) {
         val negative = diff < 0
         Text(
             buildString {
-                append("Differenz: ")
-                append(Format.euro(diff))
-                if (negative && missing != null) {
-                    append("  (fehlen ")
-                    append(Format.hm(missing))
-                    append(" h)")
-                }
+                append(tr("Difference: {0}", Format.money(diff)))
+                if (negative && missing != null) append(" · ").append(tr("{0} h short", Format.hm(missing)))
             },
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,

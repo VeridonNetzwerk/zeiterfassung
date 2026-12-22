@@ -1,5 +1,6 @@
 package de.zeiterfassung.widget
 
+import de.zeiterfassung.shared.tr
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
@@ -44,7 +45,7 @@ class ShiftWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val controller = (context.applicationContext as App).controller
-        val dataset = controller.store.datasetOnce()
+        val dataset = controller.present(controller.store.datasetOnce())
         val now = System.currentTimeMillis()
         val running = dataset.shifts.firstOrNull { it.running }
         val balance = Calculator(ZoneId.systemDefault()).overtimeBalance(dataset, now)
@@ -75,12 +76,12 @@ private fun WidgetContent(running: Shift?, balanceMinutes: Long, now: Long) {
             .padding(14.dp),
     ) {
         if (running == null) {
-            Text("Keine Schicht läuft", style = TextStyle(color = ColorProvider(TextFarbe), fontSize = 13.sp))
+            Text(tr("No shift running"), style = TextStyle(color = ColorProvider(TextFarbe), fontSize = 13.sp))
             Spacer(GlanceModifier.height(8.dp))
-            StempelButton("Einstempeln", WidgetActionReceiver.ACTION_CLOCK_IN, GlanceModifier.defaultWeight())
+            StempelButton(tr("Clock in"), WidgetActionReceiver.ACTION_CLOCK_IN, GlanceModifier.defaultWeight())
         } else {
             Text(
-                "Eingestempelt seit " + Format.time(running.start, zone),
+                tr("Clocked in since {0}", Format.time(running.start, zone)),
                 style = TextStyle(color = ColorProvider(TextFarbe), fontSize = 13.sp),
             )
             Spacer(GlanceModifier.height(4.dp))
@@ -90,9 +91,9 @@ private fun WidgetContent(running: Shift?, balanceMinutes: Long, now: Long) {
             )
             Spacer(GlanceModifier.height(8.dp))
             Row(modifier = GlanceModifier.fillMaxWidth()) {
-                StempelButton(if (running.onBreak) "Weiter" else "Pause", WidgetActionReceiver.ACTION_TOGGLE_PAUSE, GlanceModifier.defaultWeight())
+                StempelButton(if (running.onBreak) tr("Continue") else tr("Break"), WidgetActionReceiver.ACTION_TOGGLE_PAUSE, GlanceModifier.defaultWeight())
                 Spacer(GlanceModifier.width(8.dp))
-                StempelButton("Ausstempeln", WidgetActionReceiver.ACTION_CLOCK_OUT, GlanceModifier.defaultWeight())
+                StempelButton(tr("Clock out"), WidgetActionReceiver.ACTION_CLOCK_OUT, GlanceModifier.defaultWeight())
             }
         }
         Spacer(GlanceModifier.defaultWeight())
@@ -100,7 +101,7 @@ private fun WidgetContent(running: Shift?, balanceMinutes: Long, now: Long) {
             modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Konto", style = TextStyle(color = ColorProvider(TextFarbe.copy(alpha = 0.7f)), fontSize = 12.sp))
+            Text(tr("Overtime"), style = TextStyle(color = ColorProvider(TextFarbe.copy(alpha = 0.7f)), fontSize = 12.sp))
             Spacer(GlanceModifier.defaultWeight())
             Text(
                 Format.signedHm(balanceMinutes) + " h",

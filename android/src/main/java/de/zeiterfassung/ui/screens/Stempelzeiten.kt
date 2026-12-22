@@ -1,5 +1,6 @@
 package de.zeiterfassung.ui.screens
 
+import de.zeiterfassung.shared.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -107,10 +108,10 @@ fun StempelzeitenKarte(dataset: Dataset, now: Long, vm: AppViewModel) {
     ) {
         Column(Modifier.padding(vertical = 16.dp)) {
             Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Heute", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(tr("Today"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (zeilen.isNotEmpty()) {
                     Text(
-                        Format.hm(gearbeitet) + " h gearbeitet",
+                        tr("{0} h worked", Format.hm(gearbeitet)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                     )
@@ -122,7 +123,7 @@ fun StempelzeitenKarte(dataset: Dataset, now: Long, vm: AppViewModel) {
             }
             if (zeilen.isEmpty() && abwesenheiten.isEmpty()) {
                 Text(
-                    "Noch nichts gestempelt. Jeder Abschnitt erscheint hier mit von und bis.",
+                    tr("Nothing recorded yet. Every segment appears here with its start and end."),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -131,8 +132,9 @@ fun StempelzeitenKarte(dataset: Dataset, now: Long, vm: AppViewModel) {
             zeilen.forEach { a -> AbschnittZeile(a, now, zone) { bearbeiten = a } }
             if (kommtAutomatisch) {
                 Text(
-                    "Ohne gestempelte Pause werden beim Ausstempeln ${dataset.settings.autoBreakMinutes} min abgezogen" +
-                        if (dataset.settings.autoBreakAfterMinutes > 0) " (ab ${Format.hm(dataset.settings.autoBreakAfterMinutes.toLong())} h Schicht)." else ".",
+                    if (dataset.settings.autoBreakAfterMinutes > 0)
+                        tr("Without a clocked break, {0} min are deducted when you clock out (for shifts of {1} h or more).", dataset.settings.autoBreakMinutes, Format.hm(dataset.settings.autoBreakAfterMinutes.toLong()))
+                    else tr("Without a clocked break, {0} min are deducted when you clock out.", dataset.settings.autoBreakMinutes),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -140,8 +142,8 @@ fun StempelzeitenKarte(dataset: Dataset, now: Long, vm: AppViewModel) {
             }
             if (ohneUhrzeit > 0) {
                 Text(
-                    if (automatisch) "Dazu $ohneUhrzeit min Pause, automatisch abgezogen"
-                    else "Dazu $ohneUhrzeit min Pause ohne Uhrzeit",
+                    if (automatisch) tr("Plus {0} min break, deducted automatically", ohneUhrzeit)
+                    else tr("Plus {0} min break without a time", ohneUhrzeit),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -169,12 +171,12 @@ private fun AbschnittZeile(a: Abschnitt, now: Long, zone: ZoneId, onClick: () ->
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                Format.time(a.von.millis, zone) + " – " + (a.bis?.let { Format.time(it.millis, zone) } ?: "läuft"),
+                Format.time(a.von.millis, zone) + " – " + (a.bis?.let { Format.time(it.millis, zone) } ?: tr("running")),
                 style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                if (a.pause) "Pause" else "Arbeit",
+                if (a.pause) tr("Break") else tr("Work"),
                 style = MaterialTheme.typography.bodySmall,
                 color = farbe,
             )
@@ -202,11 +204,11 @@ private fun ZeitDialog(a: Abschnitt, zone: ZoneId, vm: AppViewModel, onClose: ()
     if (loeschen) {
         AlertDialog(
             onDismissRequest = { loeschen = false },
-            title = { Text(if (a.pause) "Pause löschen?" else "Arbeitszeit löschen?") },
+            title = { Text(if (a.pause) tr("Delete break?") else tr("Delete working time?")) },
             text = {
                 Text(
-                    if (a.pause) "Die Pause wird entfernt, die Zeit zählt dann als Arbeit."
-                    else "Der Abschnitt ${Format.time(a.von.millis, zone)} – ${a.bis?.let { Format.time(it.millis, zone) } ?: "jetzt"} zählt danach nicht mehr als Arbeitszeit. Die Änderung bleibt im Verlauf."
+                    if (a.pause) tr("The break is removed, the time then counts as work.")
+                    else tr("The segment {0} – {1} will no longer count as working time. The change stays in the history.", Format.time(a.von.millis, zone), a.bis?.let { Format.time(it.millis, zone) } ?: "jetzt")
                 )
             },
             confirmButton = {
@@ -217,38 +219,38 @@ private fun ZeitDialog(a: Abschnitt, zone: ZoneId, vm: AppViewModel, onClose: ()
                         onClose()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-                ) { Text("Löschen") }
+                ) { Text(tr("Delete")) }
             },
-            dismissButton = { TextButton(onClick = { loeschen = false }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { loeschen = false }) { Text(tr("Cancel")) } },
         )
         return
     }
 
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(if (a.pause) "Pause ändern" else "Arbeitszeit ändern") },
+        title = { Text(if (a.pause) tr("Edit break") else tr("Edit working time")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ZeitFeld("von", von, { von = it }, Modifier.weight(1f))
-                    if (a.bis != null) ZeitFeld("bis", bis, { bis = it }, Modifier.weight(1f))
+                    ZeitFeld(tr("from"), von, { von = it }, Modifier.weight(1f))
+                    if (a.bis != null) ZeitFeld(tr("to"), bis, { bis = it }, Modifier.weight(1f))
                 }
                 if (a.bis == null) {
                     Text(
-                        "Läuft noch. Das Ende entsteht beim nächsten Stempeln.",
+                        tr("Still running. The end is set the next time you clock."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                     )
                 }
                 Text(
-                    "Die Änderung wird festgehalten und steht als „geändert am …“ bei der Schicht.",
+                    tr("The change is logged and shown as “changed on …” with the shift."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                 )
                 TextButton(onClick = { loeschen = true }, contentPadding = PaddingValues(0.dp)) {
                     Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = fehlbetragColor(), modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (a.pause) "Diese Pause löschen" else "Diese Arbeitszeit löschen", color = fehlbetragColor())
+                    Text(if (a.pause) tr("Delete this break") else tr("Delete this working time"), color = fehlbetragColor())
                 }
             }
         },
@@ -260,8 +262,8 @@ private fun ZeitDialog(a: Abschnitt, zone: ZoneId, vm: AppViewModel, onClose: ()
                 }
                 vm.changeStamps(a.shiftId, changes)
                 onClose()
-            }) { Text("Speichern") }
+            }) { Text(tr("Save")) }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text("Abbrechen") } },
+        dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel")) } },
     )
 }

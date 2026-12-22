@@ -18,6 +18,7 @@ services:
       - "15648:15648"
     environment:
       ZE_PORT: "15648"
+      # Time zone for the daily backup. Working days follow the time zone chosen in the app.
       ZE_TIMEZONE: "Europe/Berlin"
       # Owner of the data folder on the host. The server runs as this user.
       PUID: "1000"
@@ -45,6 +46,7 @@ services:
 x-casaos:
   architectures:
     - amd64
+    - arm64
   main: zeiterfassung
   category: Utilities
   author: VeridonNetzwerk

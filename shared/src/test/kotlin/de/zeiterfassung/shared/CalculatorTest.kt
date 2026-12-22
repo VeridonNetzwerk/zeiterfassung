@@ -9,6 +9,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class CalculatorTest {
+    @kotlin.test.BeforeTest
+    fun german() {
+        I18n.use("de")
+        Format.use("de", "DE", "EUR")
+    }
+
     private val zone = ZoneId.of("Europe/Berlin")
     private val calc = Calculator(zone)
     private var n = 0
@@ -153,10 +159,10 @@ class CalculatorTest {
         assertEquals("12:30", Format.hm(750))
         assertEquals("+12:30", Format.signedHm(750))
         assertEquals("−1:05", Format.signedHm(-65))
-        assertEquals("497,00 €", Format.euro(49700))
-        assertEquals("1.234,50 €", Format.euro(123450))
-        assertEquals(1420L, Format.parseEuro("14,20"))
-        assertEquals(1420L, Format.parseEuro("14.2"))
+        assertEquals("497,00\u00a0€", Format.money(49700))
+        assertEquals("1.234,50\u00a0€", Format.money(123450))
+        assertEquals(1420L, Format.parseMoney("14,20"))
+        assertEquals(1420L, Format.parseMoney("14.2"))
         assertEquals(750L, Format.parseHours("12:30"))
         assertEquals(-420L, Format.parseHours("-7"))
         assertEquals(90L, Format.parseHours("1,5"))

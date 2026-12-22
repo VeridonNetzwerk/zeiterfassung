@@ -1,5 +1,6 @@
 package de.zeiterfassung.server
 
+import de.zeiterfassung.shared.tr
 import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -24,7 +25,7 @@ fun Route.webRoutes(app: App) {
     get("/download/zeiterfassung.apk") {
         val apk = app.config.apkFile()
         if (apk == null) {
-            call.respond(HttpStatusCode.NotFound, ErrorResponse("Auf diesem Server liegt keine App zum Herunterladen."))
+            call.respond(HttpStatusCode.NotFound, ErrorResponse(tr("There is no app to download on this server.")))
             return@get
         }
         call.response.header(
@@ -42,7 +43,7 @@ fun Route.webRoutes(app: App) {
         val rest = segments.joinToString("/")
         if (segments.firstOrNull() == "api") {
             // API-Pfade werden oben bedient; hier landet nur Unbekanntes als klares 404.
-            call.respond(HttpStatusCode.NotFound, ErrorResponse("Unbekannter API-Pfad."))
+            call.respond(HttpStatusCode.NotFound, ErrorResponse(tr("Unknown API path.")))
             return@get
         }
         // Nur sichere Pfade zulassen; alles Zweifelhafte fällt auf die Startseite zurück.
@@ -63,8 +64,8 @@ fun Route.webRoutes(app: App) {
                 call.respondText(
                     "<!DOCTYPE html><html lang=\"de\"><head><meta charset=\"utf-8\">" +
                         "<title>Zeiterfassung</title></head><body>" +
-                        "<h1>Zeiterfassung</h1><p>Das Webinterface wird noch gebaut. " +
-                        "Die API unter /api/v1 ist bereits erreichbar.</p></body></html>",
+                        "<h1>Zeiterfassung</h1><p>The web interface is missing in this build. " +
+                        "The API at /api/v1 is available.</p></body></html>",
                     ContentType.Text.Html.withParameter("charset", "utf-8"),
                 )
             }

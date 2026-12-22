@@ -1,5 +1,6 @@
 package de.zeiterfassung.ui.screens
 
+import de.zeiterfassung.shared.tr
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -88,12 +89,12 @@ fun TodayScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier)
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ZahlKachel(
-                label = "Diese Woche",
+                label = tr("This week"),
                 wert = Format.hm(calc.weekMinutes(dataset, now)),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
             ZahlKachel(
-                label = "Dieser Monat",
+                label = tr("This month"),
                 wert = Format.hm(month.totalMinutes),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) {
@@ -109,7 +110,7 @@ fun TodayScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier)
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "von " + Format.hm(cap) + " h auszahlbar",
+                        tr("of {0} h payable", Format.hm(cap)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                     )
@@ -124,7 +125,7 @@ fun TodayScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier)
         ) {
             Column(Modifier.padding(20.dp)) {
                 Text(
-                    "Überstundenkonto",
+                    tr("Overtime account"),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
                 )
@@ -136,7 +137,7 @@ fun TodayScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier)
                     color = if (konto < 0) fehlbetragColor() else MaterialTheme.colorScheme.onTertiaryContainer,
                 )
                 Text(
-                    "inklusive laufendem Monat",
+                    tr("including the current month"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.65f),
                 )
@@ -151,7 +152,6 @@ private fun stundenText(zahl: String) = buildAnnotatedString {
     withStyle(SpanStyle(fontSize = 0.55.em, fontWeight = FontWeight.Normal)) { append(" h") }
 }
 
-private val DatumFormat = DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)
 
 @Composable
 private fun StempelKarte(running: Shift?, now: Long, vm: AppViewModel) {
@@ -171,12 +171,12 @@ private fun StempelKarte(running: Shift?, now: Long, vm: AppViewModel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp)) {
             if (running == null) {
                 Text(
-                    Instant.ofEpochMilli(now).atZone(zone).format(DatumFormat),
+                    Format.longDay(Instant.ofEpochMilli(now).atZone(zone).toLocalDate()),
                     style = MaterialTheme.typography.labelLarge,
                     color = aufContainer.copy(alpha = 0.7f),
                 )
                 Spacer(Modifier.height(6.dp))
-                Text("Bereit für die Schicht?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                Text(tr("Ready for the shift?"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = vm::clockIn,
@@ -185,29 +185,29 @@ private fun StempelKarte(running: Shift?, now: Long, vm: AppViewModel) {
                 ) {
                     Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(26.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text("Einstempeln", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Clock in"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 var verwerfen by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    StatusPille(if (pause) "Pause läuft" else "Schicht läuft", pause)
+                    StatusPille(if (pause) tr("Break running") else tr("Shift running"), pause)
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = { verwerfen = true }) {
-                        Icon(painterResource(R.drawable.ic_delete), contentDescription = "Laufende Schicht verwerfen", tint = aufContainer.copy(alpha = 0.75f))
+                        Icon(painterResource(R.drawable.ic_delete), contentDescription = tr("Discard running shift"), tint = aufContainer.copy(alpha = 0.75f))
                     }
                 }
                 if (verwerfen) {
                     AlertDialog(
                         onDismissRequest = { verwerfen = false },
-                        title = { Text("Schicht verwerfen?") },
-                        text = { Text("Die laufende Schicht seit ${Format.time(running.start, java.time.ZoneId.systemDefault())} Uhr wird gelöscht und zählt nicht. Der Eintrag bleibt im Änderungsverlauf.") },
+                        title = { Text(tr("Discard shift?")) },
+                        text = { Text(tr("The running shift since {0} is deleted and doesn’t count. The entry stays in the change history.", Format.time(running.start, java.time.ZoneId.systemDefault()))) },
                         confirmButton = {
                             Button(
                                 onClick = { verwerfen = false; vm.discardRunning() },
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-                            ) { Text("Verwerfen") }
+                            ) { Text(tr("Discard")) }
                         },
-                        dismissButton = { TextButton(onClick = { verwerfen = false }) { Text("Abbrechen") } },
+                        dismissButton = { TextButton(onClick = { verwerfen = false }) { Text(tr("Cancel")) } },
                     )
                 }
                 Spacer(Modifier.height(6.dp))
@@ -230,10 +230,10 @@ private fun StempelKarte(running: Shift?, now: Long, vm: AppViewModel) {
                 val pauseMin = running.breakMillis(now) / 60_000L
                 val laufendePause = running.breaks.firstOrNull { it.running }?.start
                 Text(
-                    "seit " + Format.time(running.start, zone) + " Uhr" +
+                    tr("since {0}", Format.time(running.start, zone)) +
                         when {
-                            laufendePause != null -> "  ·  Pause seit " + Format.time(laufendePause, zone)
-                            pauseMin > 0 -> "  ·  Pause " + Format.breaks(running, zone)
+                            laufendePause != null -> "  ·  " + tr("Break since {0}", Format.time(laufendePause, zone))
+                            pauseMin > 0 -> "  ·  " + tr("Break {0}", Format.breaks(running, zone))
                             else -> ""
                         },
                     style = MaterialTheme.typography.bodyMedium,
@@ -256,7 +256,7 @@ private fun StempelKarte(running: Shift?, now: Long, vm: AppViewModel) {
                             contentDescription = null, modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(if (pause) "Weiter" else "Pause", fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                        Text(if (pause) tr("Continue") else tr("Break"), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                     }
                     Button(
                         onClick = vm::clockOut,
@@ -266,7 +266,7 @@ private fun StempelKarte(running: Shift?, now: Long, vm: AppViewModel) {
                     ) {
                         Icon(painterResource(R.drawable.ic_stop), contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Ausstempeln", fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                        Text(tr("Clock out"), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -320,12 +320,11 @@ private fun ZahlKachel(
 fun SyncHinweis(state: UiState, modifier: Modifier = Modifier) {
     val text = when {
         state.outboxCount > 0 -> {
-            val word = if (state.outboxCount == 1) "Änderung wartet" else "Änderungen warten"
-            "${state.outboxCount} $word auf den Server"
+            tr("Not on the server yet: {0}", state.outboxCount)
         }
         state.lastSyncError != null -> state.lastSyncError!!
-        state.lastSyncAt != null -> "Alles synchronisiert"
-        else -> "Noch nicht synchronisiert"
+        state.lastSyncAt != null -> tr("Everything synced")
+        else -> tr("Not yet synced")
     }
     Text(
         text,
@@ -350,31 +349,31 @@ private fun VergessenKarte(plan: de.zeiterfassung.shared.WorkDay, hatPlan: Boole
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "Einstempeln vergessen?",
+                tr("Forgot to clock in?"),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
             Text(
-                "Laut Plan arbeitest du heute ${plan.start}–${plan.end}, aber es ist noch nichts erfasst.",
+                tr("According to your schedule you work {0}–{1} today, but nothing has been recorded yet.", Format.clock(plan.start), Format.clock(plan.end)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
             Button(onClick = vm::fillStandardToday, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                Text("Standardzeit ${plan.start}–${plan.end} eintragen")
+                Text(tr("Record usual hours {0}–{1}", Format.clock(plan.start), Format.clock(plan.end)))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 FilledTonalButton(
                     onClick = { dialog = de.zeiterfassung.shared.AbsenceKind.SICK },
                     modifier = Modifier.weight(1f), shape = CircleShape,
-                ) { Text("Krank") }
+                ) { Text(tr("Sick")) }
                 FilledTonalButton(
                     onClick = { dialog = de.zeiterfassung.shared.AbsenceKind.VACATION },
                     modifier = Modifier.weight(1f), shape = CircleShape,
-                ) { Text("Urlaub") }
+                ) { Text(tr("Vacation")) }
             }
             TextButton(onClick = vm::dismissMissedToday, modifier = Modifier.align(Alignment.End)) {
-                Text("Heute nicht gearbeitet", color = MaterialTheme.colorScheme.onTertiaryContainer)
+                Text(tr("I did not work today"), color = MaterialTheme.colorScheme.onTertiaryContainer)
             }
         }
     }

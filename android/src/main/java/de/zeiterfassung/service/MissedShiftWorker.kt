@@ -1,5 +1,7 @@
 package de.zeiterfassung.service
 
+import de.zeiterfassung.shared.Format
+import de.zeiterfassung.shared.tr
 import android.Manifest
 import android.app.PendingIntent
 import android.content.Context
@@ -33,7 +35,7 @@ class MissedShiftWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val app = applicationContext as App
         val store = app.controller.store
-        val ds = store.datasetOnce()
+        val ds = app.controller.present(store.datasetOnce())
         if (!ds.settings.missedShiftReminder) return Result.success()
         val zone = ZoneId.systemDefault()
         val calc = Calculator(zone)
@@ -49,19 +51,19 @@ class MissedShiftWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
             android.os.Build.VERSION.SDK_INT >= 33
         ) return Result.success()
 
-        val text = "Laut Plan arbeitest du heute ${wd.start}–${wd.end}, aber es ist noch nichts erfasst."
+        val text = tr("According to your schedule you work {0}–{1} today, but nothing has been recorded yet.", Format.clock(wd.start), Format.clock(wd.end))
         val notification = NotificationCompat.Builder(app, App.CHANNEL_REMINDER)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Einstempeln vergessen?")
+            .setContentTitle(tr("Forgot to clock in?"))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(
                 PendingIntent.getActivity(app, 10, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             )
             .setDeleteIntent(action(app, MissedShiftReceiver.ACTION_DISMISS))
-            .addAction(0, "Standardzeit", action(app, MissedShiftReceiver.ACTION_STANDARD))
-            .addAction(0, "Krank", action(app, MissedShiftReceiver.ACTION_SICK))
-            .addAction(0, "Urlaub", action(app, MissedShiftReceiver.ACTION_VACATION))
+            .addAction(0, tr("Usual hours"), action(app, MissedShiftReceiver.ACTION_STANDARD))
+            .addAction(0, tr("Sick"), action(app, MissedShiftReceiver.ACTION_SICK))
+            .addAction(0, tr("Vacation"), action(app, MissedShiftReceiver.ACTION_VACATION))
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(app).notify(NOTIFICATION_ID, notification)

@@ -1,5 +1,7 @@
 package de.zeiterfassung.ui.screens
 
+import de.zeiterfassung.shared.tr
+import de.zeiterfassung.shared.trKey
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,12 +73,13 @@ import java.time.ZoneId
 
 /** Die Unterseiten von „Mehr". */
 private enum class Seite(val titel: String) {
-    KONTO("Überstundenkonto"),
-    LOHN("Lohn & Auszahlungsgrenze"),
-    PLAN("Arbeitszeiten & Pause"),
-    SERVER("Server & Anmeldung"),
-    ALLGEMEIN("Arbeitgeber & Erinnerung"),
-    DARSTELLUNG("Design"),
+    KONTO(trKey("Overtime account")),
+    LOHN(trKey("Wage & payout limit")),
+    PLAN(trKey("Working times & break")),
+    SERVER(trKey("Server & sign-in")),
+    ALLGEMEIN(trKey("Employer & reminder")),
+    DARSTELLUNG(trKey("Appearance")),
+    REGION(trKey("Language & country")),
 }
 
 /**
@@ -134,20 +137,20 @@ private fun ColumnScope.Liste(state: UiState, ausgewaehlt: Seite?, waehle: (Seit
     Gruppe {
         Eintrag(
             Seite.KONTO,
-            Format.signedHm(calc.overtimePreview(dataset, now)) + " h inklusive laufendem Monat",
+            tr("{0} h including the current month", Format.signedHm(calc.overtimePreview(dataset, now))),
             ausgewaehlt, waehle,
         )
         Trenner()
         Eintrag(
             Seite.LOHN,
-            regel?.let { regelText(it) } ?: "Noch nicht eingerichtet",
+            regel?.let { regelText(it) } ?: tr("Not set up yet"),
             ausgewaehlt, waehle, warnung = regel == null,
         )
         Trenner()
         Eintrag(Seite.PLAN, planText(dataset.settings), ausgewaehlt, waehle)
     }
     Text(
-        "Einstellungen",
+        tr("Settings"),
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
@@ -156,23 +159,29 @@ private fun ColumnScope.Liste(state: UiState, ausgewaehlt: Seite?, waehle: (Seit
     Gruppe {
         Eintrag(
             Seite.DARSTELLUNG,
-            when (state.themeMode) { "hell" -> "Hell"; "dunkel" -> "Dunkel"; else -> "Wie das Handy" } + " · " +
-                (de.zeiterfassung.ui.AKZENTE.firstOrNull { it.id == state.accent }?.name ?: "Farben vom Hintergrundbild"),
+            when (state.themeMode) { "hell" -> tr("Light"); "dunkel" -> tr("Dark"); else -> tr("Same as phone") } + " · " +
+                (de.zeiterfassung.ui.AKZENTE.firstOrNull { it.id == state.accent }?.name?.let { tr(it) } ?: tr("Colors from the wallpaper")),
+            ausgewaehlt, waehle,
+        )
+        Trenner()
+        Eintrag(
+            Seite.REGION,
+            de.zeiterfassung.shared.I18n.LANGUAGES[de.zeiterfassung.shared.I18n.language].orEmpty() + " · " +
+                de.zeiterfassung.shared.Countries.name(dataset.settings.country),
             ausgewaehlt, waehle,
         )
         Trenner()
         Eintrag(
             Seite.SERVER,
-            if (state.loggedIn) "Angemeldet · letzter Sync " +
-                (state.lastSyncAt?.let { Format.dateTime(it, zone) } ?: "noch nie")
-            else "Nicht angemeldet",
+            if (state.loggedIn) tr("Signed in · last sync: {0}", state.lastSyncAt?.let { Format.dateTime(it, zone) } ?: tr("never"))
+            else tr("Not signed in"),
             ausgewaehlt, waehle, warnung = !state.loggedIn,
         )
         Trenner()
         Eintrag(
             Seite.ALLGEMEIN,
-            dataset.settings.employerName.ifBlank { "Arbeitgeber" } +
-                " · Erinnerung nach " + dataset.settings.reminderHours + " h",
+            dataset.settings.employerName.ifBlank { tr("Employer") } +
+                " · " + tr("Reminder after {0} h", dataset.settings.reminderHours),
             ausgewaehlt, waehle,
         )
     }
@@ -216,7 +225,7 @@ private fun Eintrag(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                seite.titel,
+                tr(seite.titel),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = if (aktiv) FontWeight.Bold else FontWeight.Medium,
                 color = if (aktiv) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -242,11 +251,11 @@ private fun ColumnScope.Unterseite(seite: Seite, vm: AppViewModel, state: UiStat
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         if (zurueck != null) {
             IconButton(onClick = zurueck) {
-                Icon(painterResource(R.drawable.ic_back), contentDescription = "Zurück")
+                Icon(painterResource(R.drawable.ic_back), contentDescription = tr("Back"))
             }
             Spacer(Modifier.width(4.dp))
         }
-        Text(seite.titel, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(tr(seite.titel), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
     }
     when (seite) {
         Seite.KONTO -> KontoSeite(vm, state)
@@ -255,11 +264,12 @@ private fun ColumnScope.Unterseite(seite: Seite, vm: AppViewModel, state: UiStat
         Seite.SERVER -> ServerSeite(vm, state)
         Seite.ALLGEMEIN -> AllgemeinSeite(vm, state)
         Seite.DARSTELLUNG -> DarstellungSeite(vm, state)
+        Seite.REGION -> RegionFormular(vm, state, tr("Save")) {}
     }
 }
 
 @Composable
-private fun Abschnitt(titel: String? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun Abschnitt(titel: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -275,7 +285,7 @@ private fun Abschnitt(titel: String? = null, content: @Composable ColumnScope.()
 }
 
 @Composable
-private fun Hinweis(text: String) = Text(
+internal fun Hinweis(text: String) = Text(
     text,
     style = MaterialTheme.typography.bodyMedium,
     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
@@ -297,7 +307,7 @@ private fun KontoSeite(vm: AppViewModel, state: UiState) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
     ) {
         Column(Modifier.padding(20.dp)) {
-            Text("Stand", style = MaterialTheme.typography.labelLarge)
+            Text(tr("Balance"), style = MaterialTheme.typography.labelLarge)
             val stand = calc.overtimeBalance(dataset, now)
             Text(
                 Format.signedHm(stand) + " h",
@@ -306,20 +316,20 @@ private fun KontoSeite(vm: AppViewModel, state: UiState) {
                 color = if (stand < 0) fehlbetragColor() else MaterialTheme.colorScheme.onTertiaryContainer,
             )
             Text(
-                "Mit dem laufenden Monat: " + Format.signedHm(calc.overtimePreview(dataset, now)) + " h",
+                tr("Including the current month: {0} h", Format.signedHm(calc.overtimePreview(dataset, now))),
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
     }
 
     FilledTonalButton(onClick = { dialog = true }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = CircleShape) {
-        Text("Buchung eintragen")
+        Text(tr("Add entry"))
     }
 
-    Abschnitt("Bewegungen") {
+    Abschnitt(tr("Account activity")) {
         val bewegungen = calc.accountMovements(dataset, now)
         if (bewegungen.isEmpty()) {
-            Hinweis("Noch nichts gebucht. Überstunden kommen automatisch dazu, sobald ein Monat über der Grenze abgeschlossen ist.")
+            Hinweis(tr("Nothing booked yet. Overtime is added automatically once a month above the limit is completed."))
         }
         bewegungen.reversed().forEachIndexed { i, b ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
@@ -340,7 +350,7 @@ private fun KontoSeite(vm: AppViewModel, state: UiState) {
                 )
                 if (b.adjustmentId != null) {
                     TextButton(onClick = { vm.deleteAdjustment(b.adjustmentId!!) }) {
-                        Text("Löschen", color = fehlbetragColor())
+                        Text(tr("Delete"), color = fehlbetragColor())
                     }
                 }
             }
@@ -353,19 +363,19 @@ private fun KontoSeite(vm: AppViewModel, state: UiState) {
         var notiz by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { dialog = false },
-            title = { Text("Buchung eintragen") },
+            title = { Text(tr("Add entry")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Hinweis("Zum Beispiel −7:00, wenn Stunden extra ausgezahlt oder als Freizeit genommen wurden.")
-                    OutlinedTextField(stunden, { stunden = it }, label = { Text("Stunden (z. B. −7 oder 2:30)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(datum, { datum = it }, label = { Text("Datum (JJJJ-MM-TT)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(notiz, { notiz = it }, label = { Text("Notiz") }, modifier = Modifier.fillMaxWidth())
+                    Hinweis(tr("For example −7:00 if hours were paid out separately or taken as time off."))
+                    OutlinedTextField(stunden, { stunden = it }, label = { Text(tr("Hours (e.g. −7 or 2:30)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    de.zeiterfassung.ui.DatumFeld(tr("Date"), datum, { datum = it }, Modifier.fillMaxWidth())
+                    OutlinedTextField(notiz, { notiz = it }, label = { Text(tr("Note")) }, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
-                Button(onClick = { vm.saveAdjustment(datum, stunden, notiz); dialog = false }) { Text("Eintragen") }
+                Button(onClick = { vm.saveAdjustment(datum, stunden, notiz); dialog = false }) { Text(tr("Add")) }
             },
-            dismissButton = { TextButton(onClick = { dialog = false }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { dialog = false }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -379,11 +389,11 @@ private fun aktuelleRegel(regeln: List<WageRule>): WageRule? {
 }
 
 private fun regelText(r: WageRule): String =
-    (if (r.type == WageType.HOURLY) Format.euro(r.amountCents) + " pro Stunde" else Format.euro(r.amountCents) + " im Monat") +
-        " · bis " + Format.hm(r.capMinutes) + " h"
+    (if (r.type == WageType.HOURLY) tr("{0} per hour", Format.money(r.amountCents)) else tr("{0} per month", Format.money(r.amountCents))) +
+        " · " + tr("Limit {0} h", Format.hm(r.capMinutes))
 
 @Composable
-private fun LohnSeite(vm: AppViewModel, state: UiState) {
+internal fun LohnSeite(vm: AppViewModel, state: UiState) {
     var dialog by remember { mutableStateOf(false) }
     val regeln = state.dataset.wages.sortedByDescending { it.validFrom }
     val aktuell = aktuelleRegel(regeln)
@@ -395,43 +405,43 @@ private fun LohnSeite(vm: AppViewModel, state: UiState) {
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
         ) {
             Column(Modifier.padding(20.dp)) {
-                Text("Gilt gerade", style = MaterialTheme.typography.labelLarge)
+                Text(tr("Currently active"), style = MaterialTheme.typography.labelLarge)
                 Text(
-                    if (aktuell.type == WageType.HOURLY) Format.euro(aktuell.amountCents) + " / h"
-                    else Format.euro(aktuell.amountCents) + " / Monat",
+                    if (aktuell.type == WageType.HOURLY) tr("{0} per hour", Format.money(aktuell.amountCents))
+                    else tr("{0} per month", Format.money(aktuell.amountCents)),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "Bis " + Format.hm(aktuell.capMinutes) + " h im Monat werden ausgezahlt, der Rest geht aufs Konto.",
+                    tr("Up to {0} h per month are paid out, the rest goes to overtime.", Format.hm(aktuell.capMinutes)),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
     } else {
         Abschnitt {
-            Hinweis("Trag deinen Stundenlohn oder dein Gehalt ein, dann rechnet die App aus, was pro Monat kommen müsste.")
+            Hinweis(tr("Enter your hourly wage or salary and the app works out what you should be paid each month."))
         }
     }
 
     FilledTonalButton(onClick = { dialog = true }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = CircleShape) {
-        Text(if (aktuell == null) "Lohn eintragen" else "Neuen Lohn ab Datum eintragen")
+        Text(if (aktuell == null) tr("Enter wage") else tr("Enter a new wage from a date"))
     }
 
     if (regeln.isNotEmpty()) {
-        Abschnitt("Verlauf") {
+        Abschnitt(tr("History")) {
             regeln.forEachIndexed { i, r ->
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) {
-                        Text("ab " + r.validFrom, style = MaterialTheme.typography.bodyLarge)
+                        Text(tr("valid from {0}", Format.isoDate(r.validFrom)), style = MaterialTheme.typography.bodyLarge)
                         Text(
                             regelText(r),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                         )
                     }
-                    TextButton(onClick = { vm.deleteWageRule(r.id) }) { Text("Löschen", color = fehlbetragColor()) }
+                    TextButton(onClick = { vm.deleteWageRule(r.id) }) { Text(tr("Delete"), color = fehlbetragColor()) }
                 }
             }
         }
@@ -441,38 +451,38 @@ private fun LohnSeite(vm: AppViewModel, state: UiState) {
         var datum by remember { mutableStateOf(LocalDate.now().withDayOfMonth(1).toString()) }
         var stundenlohn by remember { mutableStateOf(aktuell?.type != WageType.SALARY) }
         var betrag by remember { mutableStateOf("") }
-        var grenze by remember { mutableStateOf(aktuell?.let { (it.capMinutes / 60).toString() } ?: "35") }
+        var grenze by remember { mutableStateOf(aktuell?.let { (it.capMinutes / 60).toString() } ?: "160") }
         AlertDialog(
             onDismissRequest = { dialog = false },
-            title = { Text("Lohn eintragen") },
+            title = { Text(tr("Enter wage")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = stundenlohn, onClick = { stundenlohn = true }, label = { Text("Stundenlohn") })
-                        FilterChip(selected = !stundenlohn, onClick = { stundenlohn = false }, label = { Text("Monatsgehalt") })
+                        FilterChip(selected = stundenlohn, onClick = { stundenlohn = true }, label = { Text(tr("Hourly wage")) })
+                        FilterChip(selected = !stundenlohn, onClick = { stundenlohn = false }, label = { Text(tr("Monthly salary")) })
                     }
                     OutlinedTextField(
                         betrag, { betrag = it },
-                        label = { Text(if (stundenlohn) "Euro pro Stunde" else "Euro pro Monat") },
+                        label = { Text(if (stundenlohn) tr("Amount per hour ({0})", Format.currencySymbol) else tr("Amount per month ({0})", Format.currencySymbol)) },
                         singleLine = true, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
                     OutlinedTextField(
                         grenze, { grenze = it },
-                        label = { Text("Höchstens ausgezahlt (Stunden im Monat)") },
+                        label = { Text(tr("Paid out at most (hours per month)")) },
                         singleLine = true, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
-                    OutlinedTextField(datum, { datum = it }, label = { Text("Gilt ab (JJJJ-MM-TT)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    de.zeiterfassung.ui.DatumFeld(tr("Valid from"), datum, { datum = it }, Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     vm.saveWageRule(datum, if (stundenlohn) WageType.HOURLY else WageType.SALARY, betrag, grenze)
                     dialog = false
-                }) { Text("Speichern") }
+                }) { Text(tr("Save")) }
             },
-            dismissButton = { TextButton(onClick = { dialog = false }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { dialog = false }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -480,47 +490,47 @@ private fun LohnSeite(vm: AppViewModel, state: UiState) {
 // ---------- Server
 
 @Composable
-private fun ServerSeite(vm: AppViewModel, state: UiState) {
+internal fun ServerSeite(vm: AppViewModel, state: UiState) {
     val zone = ZoneId.systemDefault()
     var adresse by remember { mutableStateOf(state.serverUrl) }
     LaunchedEffect(state.serverUrl) { if (state.serverUrl.isNotBlank()) adresse = state.serverUrl }
 
     if (state.loggedIn) {
         Abschnitt {
-            Text("Verbunden mit", style = MaterialTheme.typography.labelLarge)
+            Text(tr("Connected to"), style = MaterialTheme.typography.labelLarge)
             Text(state.serverUrl, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Hinweis(
-                "Letzter Sync: " + (state.lastSyncAt?.let { Format.dateTime(it, zone) } ?: "noch nie") +
-                    if (state.outboxCount > 0) " · ${state.outboxCount} Änderungen warten" else "",
+                tr("Last sync: {0}", state.lastSyncAt?.let { Format.dateTime(it, zone) } ?: tr("never")) +
+                    if (state.outboxCount > 0) " · " + tr("Pending changes: {0}", state.outboxCount) else "",
             )
             state.lastSyncError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = fehlbetragColor()) }
             Button(onClick = vm::syncNow, modifier = Modifier.fillMaxWidth().height(52.dp), shape = CircleShape) {
-                Text("Jetzt synchronisieren")
+                Text(tr("Sync now"))
             }
         }
     } else {
         var benutzer by remember { mutableStateOf("") }
         var passwort by remember { mutableStateOf("") }
         Abschnitt {
-            Hinweis("Melde dich mit dem Konto an, das du im Webinterface angelegt hast. Danach gleicht die App alles automatisch ab, sobald der Server erreichbar ist.")
+            Hinweis(tr("Sign in with the account you created in the web interface. After that, the app syncs everything automatically whenever the server is reachable."))
             OutlinedTextField(
                 adresse, { adresse = it },
-                label = { Text("Server-Adresse") },
+                label = { Text(tr("Server address")) },
                 placeholder = { Text("http://100.x.y.z:15648") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
             if (adresse.isNotBlank() && ServerUrlCheck.needsWarning(adresse)) {
                 Text(
-                    "Diese Adresse ist weder HTTPS noch im Heimnetz oder Tailscale. Andere könnten mitlesen.",
+                    tr("This address is neither HTTPS nor on your home network or Tailscale. Others could read your data."),
                     style = MaterialTheme.typography.bodySmall,
                     color = fehlbetragColor(),
                 )
             }
-            OutlinedTextField(benutzer, { benutzer = it }, label = { Text("Benutzername") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(benutzer, { benutzer = it }, label = { Text(tr("Username")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
                 passwort, { passwort = it },
-                label = { Text("Passwort") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text(tr("Password")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
@@ -528,7 +538,7 @@ private fun ServerSeite(vm: AppViewModel, state: UiState) {
                 onClick = { vm.login(adresse.trim(), benutzer.trim(), passwort) },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = CircleShape,
-            ) { Text("Anmelden") }
+            ) { Text(tr("Sign in")) }
         }
     }
 }
@@ -541,19 +551,19 @@ private fun AllgemeinSeite(vm: AppViewModel, state: UiState) {
     var arbeitgeber by remember(settings.employerName) { mutableStateOf(settings.employerName) }
     var erinnerung by remember(settings.reminderHours) { mutableStateOf(settings.reminderHours.toString()) }
     Abschnitt {
-        OutlinedTextField(arbeitgeber, { arbeitgeber = it }, label = { Text("Arbeitgeber") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Hinweis("Steht im PDF-Monatsbericht.")
+        OutlinedTextField(arbeitgeber, { arbeitgeber = it }, label = { Text(tr("Employer")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Hinweis(tr("Shown in the PDF monthly report."))
         OutlinedTextField(
             erinnerung, { erinnerung = it },
-            label = { Text("Erinnern nach … Stunden") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text(tr("Remind after … hours")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
-        Hinweis("Wenn eine Schicht so lange läuft, fragt die App nach, ob du das Ausstempeln vergessen hast.")
+        Hinweis(tr("If a shift runs this long, the app asks whether you forgot to clock out."))
         Button(
             onClick = { vm.saveSettings(arbeitgeber, erinnerung) },
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = CircleShape,
-        ) { Text("Speichern") }
+        ) { Text(tr("Save")) }
     }
 }
 
@@ -562,8 +572,8 @@ private fun AllgemeinSeite(vm: AppViewModel, state: UiState) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DarstellungSeite(vm: AppViewModel, state: UiState) {
-    Abschnitt("Helligkeit") {
-        val optionen = listOf("system" to "Wie Handy", "hell" to "Hell", "dunkel" to "Dunkel")
+    Abschnitt(tr("Brightness")) {
+        val optionen = listOf("system" to tr("System"), "hell" to tr("Light"), "dunkel" to tr("Dark"))
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             optionen.forEachIndexed { i, (wert, text) ->
                 SegmentedButton(
@@ -573,13 +583,13 @@ private fun DarstellungSeite(vm: AppViewModel, state: UiState) {
                 ) { Text(text, maxLines = 1) }
             }
         }
-        Hinweis("„Wie Handy“ folgt dem dunklen Design deines Handys automatisch.")
+        Hinweis(tr("“System” follows the light and dark mode of your phone."))
     }
-    Abschnitt("Farbe") {
+    Abschnitt(tr("Color")) {
         val dunkel = de.zeiterfassung.ui.LocalIstDunkel.current
-        val optionen = de.zeiterfassung.ui.AKZENTE.map { Triple(it.id, it.name, if (dunkel) it.dunkel else it.hell) } +
+        val optionen = de.zeiterfassung.ui.AKZENTE.map { Triple(it.id, tr(it.name), if (dunkel) it.dunkel else it.hell) } +
             if (android.os.Build.VERSION.SDK_INT >= 31) listOf(
-                Triple(de.zeiterfassung.ui.AKZENT_DYNAMISCH, "Hintergrundbild", MaterialTheme.colorScheme.primary)
+                Triple(de.zeiterfassung.ui.AKZENT_DYNAMISCH, tr("Wallpaper"), MaterialTheme.colorScheme.primary)
             ) else emptyList()
         optionen.chunked(4).forEach { reihe ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -595,7 +605,7 @@ private fun DarstellungSeite(vm: AppViewModel, state: UiState) {
                             contentAlignment = Alignment.Center,
                         ) {
                             if (gewaehlt) Icon(
-                                painterResource(R.drawable.ic_check), contentDescription = "Gewählt",
+                                painterResource(R.drawable.ic_check), contentDescription = tr("Selected"),
                                 tint = if (dunkel) Color.Black else Color.White,
                             )
                         }
@@ -606,21 +616,20 @@ private fun DarstellungSeite(vm: AppViewModel, state: UiState) {
                 repeat(4 - reihe.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        if (android.os.Build.VERSION.SDK_INT >= 31) Hinweis("„Hintergrundbild“ übernimmt die Farben deines Handy-Hintergrunds.")
+        if (android.os.Build.VERSION.SDK_INT >= 31) Hinweis(tr("“Wallpaper” takes the colors of your phone’s wallpaper."))
     }
 }
 
 // ---------- Arbeitszeiten & Pause
 
 private fun planText(s: de.zeiterfassung.shared.AppSettings): String {
-    val tage = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
-    val plan = if (s.schedule.isEmpty()) "Kein Arbeitsplan" else s.schedule.sortedBy { it.day }.joinToString(", ") { tage[it.day - 1] }
-    val pause = if (s.autoBreakMinutes > 0) " · ${s.autoBreakMinutes} min Pause" else ""
+    val plan = if (s.schedule.isEmpty()) tr("No work schedule") else s.schedule.sortedBy { it.day }.joinToString(", ") { Format.weekdayShort(it.day) }
+    val pause = if (s.autoBreakMinutes > 0) " · " + tr("{0} min break", s.autoBreakMinutes) else ""
     return plan + pause
 }
 
 @Composable
-private fun PlanSeite(vm: AppViewModel, state: UiState) {
+internal fun PlanSeite(vm: AppViewModel, state: UiState, onSaved: () -> Unit = {}) {
     val settings = state.dataset.settings
     // Je Wochentag: aktiv, von, bis. Neu geladen, wenn sich der gespeicherte Plan ändert.
     val aktiv = remember(settings.schedule) { androidx.compose.runtime.mutableStateMapOf<Int, Boolean>().apply { (1..7).forEach { d -> put(d, settings.schedule.any { it.day == d }) } } }
@@ -630,16 +639,18 @@ private fun PlanSeite(vm: AppViewModel, state: UiState) {
     var ab by remember(settings.autoBreakAfterMinutes) { mutableStateOf(if (settings.autoBreakAfterMinutes > 0) Format.hm(settings.autoBreakAfterMinutes.toLong()) else "") }
     var nachfragen by remember(settings.missedShiftReminder) { mutableStateOf(settings.missedShiftReminder) }
 
-    Abschnitt("Normale Arbeitszeiten") {
-        Hinweis("Trag ein, wann du normalerweise arbeitest. Ist dann nach 15 Minuten nichts gestempelt, fragt die App nach.")
-        (1..7).forEach { d ->
+    Abschnitt(tr("Usual working hours")) {
+        Hinweis(tr("Enter when you usually work. If you have not clocked in 15 minutes after the start, the app asks."))
+        val firstDay = de.zeiterfassung.shared.Countries[settings.country]?.firstDay ?: 1
+        val order = (0..6).map { (firstDay - 1 + it) % 7 + 1 }
+        order.forEach { d ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(Format.weekdayName(d), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Switch(checked = aktiv[d] == true, onCheckedChange = { an ->
                     aktiv[d] = an
                     if (an && von[d].isNullOrBlank()) {
                         // Vom letzten aktiven Tag übernehmen, damit man nicht alles neu tippt.
-                        val vorlage = (d - 1 downTo 1).firstOrNull { aktiv[it] == true }
+                        val vorlage = order.take(order.indexOf(d)).reversed().firstOrNull { aktiv[it] == true }
                         von[d] = vorlage?.let { von[it] } ?: "08:00"
                         bis[d] = vorlage?.let { bis[it] } ?: "16:30"
                     }
@@ -647,35 +658,34 @@ private fun PlanSeite(vm: AppViewModel, state: UiState) {
             }
             if (aktiv[d] == true) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    de.zeiterfassung.ui.ZeitFeld("von", von[d] ?: "", { von[d] = it }, Modifier.weight(1f))
-                    de.zeiterfassung.ui.ZeitFeld("bis", bis[d] ?: "", { bis[d] = it }, Modifier.weight(1f))
+                    de.zeiterfassung.ui.ZeitFeld(tr("from"), von[d] ?: "", { von[d] = it }, Modifier.weight(1f))
+                    de.zeiterfassung.ui.ZeitFeld(tr("to"), bis[d] ?: "", { bis[d] = it }, Modifier.weight(1f))
                 }
             }
-            if (d == 7) Hinweis("Sonntags ist in Deutschland Arbeit nur in Ausnahmen erlaubt, z. B. in Gastronomie oder Pflege.")
-            if (d < 7) Trenner()
+            if (d != order.last()) Trenner()
         }
     }
-    Abschnitt("Pause automatisch abziehen") {
-        Hinweis("Wenn du keine Pause stempelst, zieht die App beim Ausstempeln diese Pause ab. Sie steht dann als „automatisch“ im Nachweis.")
+    Abschnitt(tr("Deduct break automatically")) {
+        Hinweis(tr("If you do not clock a break, the app deducts this break when you clock out. It is marked as “automatic” in the record."))
         OutlinedTextField(
             pause, { pause = it.filter(Char::isDigit).take(3) },
-            label = { Text("Pause in Minuten") }, placeholder = { Text("z. B. 30, leer = aus") },
+            label = { Text(tr("Break in minutes")) }, placeholder = { Text(tr("e.g. 30, empty = off")) },
             singleLine = true, modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
         OutlinedTextField(
             ab, { ab = it },
-            label = { Text("Erst ab Schichtlänge (Stunden)") }, placeholder = { Text("leer = immer, z. B. 6") },
+            label = { Text(tr("Only from shift length (hours)")) }, placeholder = { Text(tr("empty = always, e.g. 6")) },
             singleLine = true, modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
-        Hinweis("Gesetzlich gilt: ab 6 Stunden mindestens 30 Minuten, ab 9 Stunden 45 Minuten.")
+        de.zeiterfassung.shared.Countries.breakRuleText(settings.country)?.let { Hinweis(it) }
     }
     Abschnitt {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
-                Text("Nachfragen, wenn nichts gestempelt ist", style = MaterialTheme.typography.bodyLarge)
-                Hinweis("Mit Knöpfen für Standardzeit, Krank und Urlaub.")
+                Text(tr("Ask if I have not clocked in"), style = MaterialTheme.typography.bodyLarge)
+                Hinweis(tr("With buttons for usual hours, sick and vacation."))
             }
             Spacer(Modifier.size(12.dp))
             Switch(checked = nachfragen, onCheckedChange = { nachfragen = it })
@@ -685,10 +695,10 @@ private fun PlanSeite(vm: AppViewModel, state: UiState) {
         onClick = {
             vm.saveSchedule(
                 (1..7).filter { aktiv[it] == true }.associateWith { (von[it] ?: "") to (bis[it] ?: "") },
-                pause, ab, nachfragen,
+                pause, ab, nachfragen, onSaved,
             )
         },
         modifier = Modifier.fillMaxWidth().height(52.dp),
         shape = CircleShape,
-    ) { Text("Speichern") }
+    ) { Text(tr("Save")) }
 }

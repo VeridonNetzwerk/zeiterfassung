@@ -1,5 +1,6 @@
 package de.zeiterfassung.sync
 
+import de.zeiterfassung.shared.tr
 import android.content.Context
 import de.zeiterfassung.data.LocalStore
 import de.zeiterfassung.db.AppDb
@@ -81,12 +82,12 @@ class SyncManager(
                     tokenStore.setServerUrl(serverUrl.trim())
                     null // Erfolg
                 }
-                401 -> "Benutzername oder Passwort ist falsch."
-                429 -> "Zu viele Versuche. Bitte später erneut versuchen."
-                else -> "Server antwortet mit ${response.status.value}: ${errorMessage(response)}"
+                401 -> tr("Username or password is incorrect.")
+                429 -> tr("Too many attempts. Please try again later.")
+                else -> tr("The server responded with {0}: {1}", response.status.value, errorMessage(response))
             }
         } catch (e: Exception) {
-            "Server nicht erreichbar: ${e.message ?: e.javaClass.simpleName}"
+            tr("Server unreachable: {0}", e.message ?: e.javaClass.simpleName)
         }
     }
 
@@ -100,8 +101,8 @@ class SyncManager(
      */
     suspend fun syncOnce(): SyncResult = mutex.withLock {
         val serverUrl = tokenStore.serverUrl()
-        if (serverUrl.isBlank()) return SyncResult.NotLoggedIn("Kein Server angegeben.")
-        val token = tokenStore.token() ?: return SyncResult.NotLoggedIn("Bitte auf dem Handy anmelden.")
+        if (serverUrl.isBlank()) return SyncResult.NotLoggedIn(tr("No server specified."))
+        val token = tokenStore.token() ?: return SyncResult.NotLoggedIn(tr("Please sign in on your phone."))
 
         // Outbox senden: pro (type,id) nur die neueste Änderung, Dedup gegen den Stand in der DB.
         val pending = store.outboxEntries()
@@ -139,17 +140,17 @@ class SyncManager(
                     SyncResult.Ok(sync.rev, sync.changes.size)
                 }
                 401 -> {
-                    store.setLastSyncError("Anmeldung abgelaufen – bitte neu anmelden.")
-                    SyncResult.NotLoggedIn("Anmeldung abgelaufen – bitte neu anmelden.")
+                    store.setLastSyncError(tr("Session expired – please sign in again."))
+                    SyncResult.NotLoggedIn(tr("Session expired – please sign in again."))
                 }
                 else -> {
-                    val message = "Server antwortet mit ${response.status.value}: ${errorMessage(response)}"
+                    val message = tr("The server responded with {0}: {1}", response.status.value, errorMessage(response))
                     store.setLastSyncError(message)
                     SyncResult.ServerError(message)
                 }
             }
         } catch (e: Exception) {
-            val message = "Server nicht erreichbar – es wird später erneut versucht."
+            val message = tr("Server unreachable – will try again later.")
             store.setLastSyncError(message)
             SyncResult.NetworkError(message)
         }
@@ -198,6 +199,6 @@ class SyncManager(
     }
 
     private suspend fun errorMessage(response: HttpResponse): String =
-        runCatching { response.body<ErrorResponse>().error }.getOrNull().orEmpty().ifEmpty { "Unbekannter Fehler." }
+        runCatching { response.body<ErrorResponse>().error }.getOrNull().orEmpty().ifEmpty { tr("Unknown error.") }
 }
 
