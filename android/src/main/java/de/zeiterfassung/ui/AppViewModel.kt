@@ -298,13 +298,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Server ----------
 
-    fun login(serverUrl: String, username: String, password: String) {
+    fun login(serverUrl: String, username: String, password: String, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             if (serverUrl.isBlank() || username.isBlank() || password.isBlank()) {
                 _messages.emit(tr("Please specify address, username, and password."))
                 return@launch
             }
             val error = controller.login(serverUrl, username, password)
+            if (error == null) onSuccess()
             _messages.emit(error ?: tr("Signed in. Device token saved securely."))
         }
     }

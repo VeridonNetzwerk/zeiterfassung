@@ -8,6 +8,7 @@ import de.zeiterfassung.db.RecordEntity
 import de.zeiterfassung.db.ZJsonHolder
 import de.zeiterfassung.security.TokenStore
 import de.zeiterfassung.shared.RecordTypes
+import de.zeiterfassung.shared.SyncMerge
 import de.zeiterfassung.shared.SyncRecord
 import de.zeiterfassung.shared.SyncRequest
 import de.zeiterfassung.shared.SyncResponse
@@ -57,6 +58,11 @@ class SyncManager(
     private val tokenStore: TokenStore,
 ) {
 
+    private companion object {
+        /** The server accepts at most 5000 changes and 4 MB at once. */
+        const val FULL_SYNC_CHUNK = 500
+    }
+
     private val mutex = Mutex()
 
     private var client: HttpClient? = null
@@ -78,8 +84,12 @@ class SyncManager(
             when (response.status.value) {
                 200 -> {
                     val body = response.body<LoginResponse>()
-                    tokenStore.saveToken(body.token)
-                    tokenStore.setServerUrl(serverUrl.trim())
+                    // Not during a running sync. The flag comes first: the server may be a new one.
+                    mutex.withLock {
+                        store.setFullSyncPending(true)
+                        tokenStore.saveLogin(body.token, serverUrl)
+                        store.setLastSyncError("")
+                    }
                     null // Erfolg
                 }
                 401 -> tr("Username or password is incorrect.")
@@ -106,7 +116,8 @@ class SyncManager(
 
         // Outbox senden: pro (type,id) nur die neueste Änderung, Dedup gegen den Stand in der DB.
         val pending = store.outboxEntries()
-        val since = store.lastRev()
+        val full = store.fullSyncPending()
+        val since = if (full) 0L else store.lastRev()
         val changes = pending.map { entry ->
             val local = db.recordDao().get(entry.type, entry.id)
             SyncRecord(
@@ -122,16 +133,31 @@ class SyncManager(
         }
 
         return try {
-            val response: HttpResponse = httpClient().post(serverUrl.trim().trimEnd('/') + "/api/v1/sync") {
-                bearerAuth(token)
-                contentType(ContentType.Application.Json)
-                setBody(SyncRequest(since = since, changes = changes))
-            }
+            val response = postSync(serverUrl, token, SyncRequest(since = since, changes = changes))
             when (response.status.value) {
                 200 -> {
-                    val sync = response.body<SyncResponse>()
-                    applyIncoming(sync.changes)
+                    var sync = response.body<SyncResponse>()
+                    if (full) {
+                        // Compare before applying: entries that are newer here must survive.
+                        val push = SyncMerge.toPush(db.recordDao().getAll().map { it.toSyncRecord() }, sync.changes)
+                        val newerHere = push.mapTo(HashSet()) { it.type to it.id }
+                        applyIncoming(sync.changes.filter { (it.type to it.id) !in newerHere })
+                        for (part in push.chunked(FULL_SYNC_CHUNK)) {
+                            val next = postSync(serverUrl, token, SyncRequest(since = sync.rev, changes = part))
+                            if (next.status.value != 200) {
+                                // The flag stays set, so the next run compares everything again.
+                                val message = tr("The server responded with {0}: {1}", next.status.value, errorMessage(next))
+                                store.setLastSyncError(message)
+                                return SyncResult.ServerError(message)
+                            }
+                            sync = next.body<SyncResponse>()
+                            applyIncoming(sync.changes)
+                        }
+                    } else {
+                        applyIncoming(sync.changes)
+                    }
                     store.setLastRev(sync.rev)
+                    if (full) store.setFullSyncPending(false)
                     // Nur die gesendeten Einträge entfernen. Kamen während des
                     // POSTs neue lokale Änderungen herein, bleiben sie in der
                     // Outbox und gehen beim nächsten Lauf nicht verloren.
@@ -155,6 +181,13 @@ class SyncManager(
             SyncResult.NetworkError(message)
         }
     }
+
+    private suspend fun postSync(serverUrl: String, token: String, request: SyncRequest): HttpResponse =
+        httpClient().post(serverUrl.trim().trimEnd('/') + "/api/v1/sync") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }
 
     /**
      * Incoming-Änderungen anwenden: gelöschte Records entfernen (Grabstein bleibt als

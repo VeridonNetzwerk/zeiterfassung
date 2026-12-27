@@ -517,5 +517,7 @@
   "This is optional. Reminders and sick or vacation days use these times.": "Dit is optioneel. Herinneringen en zieke- of vacationdagen gebruiken deze tijden.",
   "since {0}": "sinds {0}",
   "System": "Systeem",
-  "“System” follows the light and dark mode of your phone.": "“Systeem” volgt de lichte of donkere modus van je telefoon."
+  "“System” follows the light and dark mode of your phone.": "“Systeem” volgt de lichte of donkere modus van je telefoon.",
+  "Change server": "Server wijzigen",
+  "Enter the new address and sign in with the account on that server. All entries on this phone are then transferred to it.": "Voer het nieuwe adres in en log in met het account op die server. Alle gegevens op deze telefoon worden daarna naar die server overgezet."
 }

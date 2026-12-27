@@ -517,5 +517,7 @@
   "This is optional. Reminders and sick or vacation days use these times.": "Bu isteğe bağlı. Hatırlatıcılar ile hastalık ve tatil günleri bu saatleri kullanır.",
   "since {0}": "başlangıç: {0}",
   "System": "Sistem",
-  "“System” follows the light and dark mode of your phone.": "“Sistem”, telefonunun açık veya koyu modunu takip eder."
+  "“System” follows the light and dark mode of your phone.": "“Sistem”, telefonunun açık veya koyu modunu takip eder.",
+  "Change server": "Sunucuyu değiştir",
+  "Enter the new address and sign in with the account on that server. All entries on this phone are then transferred to it.": "Yeni adresi gir ve bu sunucudaki hesabınla oturum aç. Ardından bu telefondaki tüm kayıtlar oraya aktarılır."
 }

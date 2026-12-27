@@ -77,6 +77,13 @@ class LocalStore(private val context: Context, db: AppDb) {
         meta.set(MetaEntity("lastRev", rev.toString()))
     }
 
+    /** After a sign-in: compare everything with the server once instead of only the changes. */
+    suspend fun fullSyncPending(): Boolean = meta.getValue("fullSync") == "1"
+
+    suspend fun setFullSyncPending(pending: Boolean) {
+        meta.set(MetaEntity("fullSync", if (pending) "1" else ""))
+    }
+
     suspend fun lastSyncAt(): Long? = meta.getValue("lastSyncAt")?.toLongOrNull()
 
     fun lastSyncAtFlow(): Flow<String?> = meta.observeValue("lastSyncAt")

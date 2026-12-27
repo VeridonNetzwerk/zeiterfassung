@@ -517,5 +517,7 @@
   "This is optional. Reminders and sick or vacation days use these times.": "任意の設定です。リマインダーや病假・休暇の日数で、この時刻が使われます。",
   "since {0}": "{0}から",
   "System": "システム",
-  "“System” follows the light and dark mode of your phone.": "「システム」はスマートフォンのライトモードとダークモードに合わせます。"
+  "“System” follows the light and dark mode of your phone.": "「システム」はスマートフォンのライトモードとダークモードに合わせます。",
+  "Change server": "サーバーを変更",
+  "Enter the new address and sign in with the account on that server. All entries on this phone are then transferred to it.": "新しいアドレスを入力し、そのサーバーのアカウントでログインしてください。その後、この端末のすべての記録がそちらへ移行されます。"
 }

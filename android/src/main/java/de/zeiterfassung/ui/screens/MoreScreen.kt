@@ -35,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -495,7 +496,10 @@ internal fun ServerSeite(vm: AppViewModel, state: UiState) {
     var adresse by remember { mutableStateOf(state.serverUrl) }
     LaunchedEffect(state.serverUrl) { if (state.serverUrl.isNotBlank()) adresse = state.serverUrl }
 
-    if (state.loggedIn) {
+    // Moving to another server: the old one stays connected until the new sign-in worked.
+    var wechseln by remember { mutableStateOf(false) }
+
+    if (state.loggedIn && !wechseln) {
         Abschnitt {
             Text(tr("Connected to"), style = MaterialTheme.typography.labelLarge)
             Text(state.serverUrl, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -507,12 +511,18 @@ internal fun ServerSeite(vm: AppViewModel, state: UiState) {
             Button(onClick = vm::syncNow, modifier = Modifier.fillMaxWidth().height(52.dp), shape = CircleShape) {
                 Text(tr("Sync now"))
             }
+            OutlinedButton(onClick = { wechseln = true }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = CircleShape) {
+                Text(tr("Change server"))
+            }
         }
     } else {
         var benutzer by remember { mutableStateOf("") }
         var passwort by remember { mutableStateOf("") }
         Abschnitt {
-            Hinweis(tr("Sign in with the account you created in the web interface. After that, the app syncs everything automatically whenever the server is reachable."))
+            Hinweis(
+                if (wechseln) tr("Enter the new address and sign in with the account on that server. All entries on this phone are then transferred to it.")
+                else tr("Sign in with the account you created in the web interface. After that, the app syncs everything automatically whenever the server is reachable."),
+            )
             OutlinedTextField(
                 adresse, { adresse = it },
                 label = { Text(tr("Server address")) },
@@ -535,10 +545,14 @@ internal fun ServerSeite(vm: AppViewModel, state: UiState) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
             Button(
-                onClick = { vm.login(adresse.trim(), benutzer.trim(), passwort) },
+                onClick = { vm.login(adresse.trim(), benutzer.trim(), passwort) { wechseln = false } },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = CircleShape,
             ) { Text(tr("Sign in")) }
+            if (wechseln) TextButton(
+                onClick = { wechseln = false; adresse = state.serverUrl },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(tr("Cancel")) }
         }
     }
 }

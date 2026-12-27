@@ -147,6 +147,8 @@ The server backs up its database every day to `data/backups/`. Under **Backups**
 interface you can download a backup or restore it.
 
 To move, download a backup, set up the new server and choose **Restore from file** there.
+In the app, open **More → Server & sign-in → Change server** and sign in at the new address.
+Entries that only exist on the phone are transferred too.
 
 Before restoring, the current state is saved as another backup. Your password and signed-in
 devices stay as they are, and your phone gets the restored state with the next sync.

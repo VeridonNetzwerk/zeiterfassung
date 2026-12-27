@@ -517,5 +517,7 @@
   "This is optional. Reminders and sick or vacation days use these times.": "这是可选的。提醒以及病假和休假日会使用这些时间。",
   "since {0}": "自 {0} 起",
   "System": "系统",
-  "“System” follows the light and dark mode of your phone.": "“系统”跟随手机的浅色或深色模式。"
+  "“System” follows the light and dark mode of your phone.": "“系统”跟随手机的浅色或深色模式。",
+  "Change server": "更换服务器",
+  "Enter the new address and sign in with the account on that server. All entries on this phone are then transferred to it.": "输入新地址，并使用该服务器上的账号登录。之后，本手机上的所有记录都会传输到该服务器。"
 }

@@ -77,6 +77,15 @@ class TokenStore(private val context: Context) {
         context.prefsDataStore.edit { it[PrefsKeys.DEVICE_TOKEN] = encoded }
     }
 
+    /** Saves token and address together, so that a token never goes to the wrong server. */
+    suspend fun saveLogin(token: String, serverUrl: String) {
+        val encoded = Base64.encodeToString(encrypt(token.toByteArray()), Base64.NO_WRAP)
+        context.prefsDataStore.edit {
+            it[PrefsKeys.DEVICE_TOKEN] = encoded
+            it[PrefsKeys.SERVER_URL] = serverUrl.trim()
+        }
+    }
+
     suspend fun token(): String? {
         val encoded = context.prefsDataStore.data
             .catch { emit(emptyPreferences()) }

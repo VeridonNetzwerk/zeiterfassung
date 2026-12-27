@@ -517,5 +517,7 @@
   "This is optional. Reminders and sick or vacation days use these times.": "선택 사항입니다. 리마인더와 병가·휴가일에 이 시간이 사용됩니다.",
   "since {0}": "{0}부터",
   "System": "시스템",
-  "“System” follows the light and dark mode of your phone.": "“시스템”은 휴대폰의 라이트/다크 모드에 따라 갑니다."
+  "“System” follows the light and dark mode of your phone.": "“시스템”은 휴대폰의 라이트/다크 모드에 따라 갑니다.",
+  "Change server": "서버 변경",
+  "Enter the new address and sign in with the account on that server. All entries on this phone are then transferred to it.": "새 주소를 입력하고 해당 서버의 계정으로 로그인합니다. 이후 이 기기의 모든 기록이 해당 서버로 전송됩니다."
 }

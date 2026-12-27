@@ -517,5 +517,7 @@
   "This is optional. Reminders and sick or vacation days use these times.": "Это не обязательно. Напоминания, а также больничные и отпускные дни используют это время.",
   "since {0}": "с {0}",
   "System": "Система",
-  "“System” follows the light and dark mode of your phone.": "«Система» следует светлой или тёмной теме вашего телефона."
+  "“System” follows the light and dark mode of your phone.": "«Система» следует светлой или тёмной теме вашего телефона.",
+  "Change server": "Сменить сервер",
+  "Enter the new address and sign in with the account on that server. All entries on this phone are then transferred to it.": "Введите новый адрес и войдите с аккаунтом на этом сервере. После этого все записи с этого телефона будут перенесены туда."
 }

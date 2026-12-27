@@ -517,5 +517,7 @@
   "This is optional. Reminders and sick or vacation days use these times.": "Esto es opcional. Los recordatorios y los días de enfermedad o vacaciones usan estos horarios.",
   "since {0}": "desde {0}",
   "System": "Sistema",
-  "“System” follows the light and dark mode of your phone.": "«Sistema» sigue el modo claro u oscuro de tu teléfono."
+  "“System” follows the light and dark mode of your phone.": "«Sistema» sigue el modo claro u oscuro de tu teléfono.",
+  "Change server": "Cambiar servidor",
+  "Enter the new address and sign in with the account on that server. All entries on this phone are then transferred to it.": "Introduce la nueva dirección e inicia sesión con la cuenta en ese servidor. Después, todos los registros de este móvil se transferirán allí."
 }
