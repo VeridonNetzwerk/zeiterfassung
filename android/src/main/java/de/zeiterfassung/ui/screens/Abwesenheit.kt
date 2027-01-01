@@ -3,6 +3,8 @@ package de.zeiterfassung.ui.screens
 import de.zeiterfassung.shared.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -42,9 +44,10 @@ fun abwesenheitName(kind: AbsenceKind) = when (kind) {
 }
 
 /**
- * Krank oder Urlaub eintragen, für einen Tag oder einen Zeitraum. Bei mehreren
+ * Krank, Urlaub oder Feiertag eintragen, für einen Tag oder einen Zeitraum. Bei mehreren
  * Tagen zählen nur die Arbeitstage laut Plan. Stunden leer = laut Arbeitsplan.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AbwesenheitDialog(
     startIso: String,
@@ -60,11 +63,11 @@ fun AbwesenheitDialog(
     var notiz by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(tr("Sick or vacation")) },
+        title = { Text(tr("Sick, vacation or holiday")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(AbsenceKind.SICK, AbsenceKind.VACATION).forEach { k ->
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AbsenceKind.entries.forEach { k ->
                         FilterChip(selected = art == k, onClick = { art = k }, label = { Text(abwesenheitName(k)) })
                     }
                 }
@@ -79,7 +82,7 @@ fun AbwesenheitDialog(
                 )
                 OutlinedTextField(notiz, { notiz = it }, label = { Text(tr("Note (optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text(
-                    tr("Counts as worked time, since illness and vacation are paid.") + " " +
+                    tr("Counts as worked time, since illness, vacation and public holidays are paid.") + " " +
                         if (von != bis) tr("Only your workdays are entered.") else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
@@ -98,10 +101,10 @@ fun AbwesenheitZeile(a: Absence, onDelete: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(abwesenheitName(a.kind) + "  ·  " + Format.hm(a.minutes) + " h", color = kontoText())
-            if (a.note.isNotBlank() && a.kind != AbsenceKind.HOLIDAY) Text(a.note, style = MaterialTheme.typography.bodySmall)
+            if (a.note.isNotBlank() && !a.automatic) Text(a.note, style = MaterialTheme.typography.bodySmall)
         }
-        // Paid holidays are calculated, there is nothing to delete.
-        if (a.kind != AbsenceKind.HOLIDAY) IconButton(onClick = { fragen = true }) {
+        // Automatic holidays are calculated, there is nothing to delete.
+        if (!a.automatic) IconButton(onClick = { fragen = true }) {
             Icon(painterResource(R.drawable.ic_delete), contentDescription = tr("Delete {0}", abwesenheitName(a.kind)))
         }
     }

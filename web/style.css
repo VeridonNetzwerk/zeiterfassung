@@ -295,6 +295,7 @@ body {
 }
 
 .pfeil:hover { background: var(--green-soft); }
+.pfeil:disabled { opacity: 0.35; cursor: default; }
 
 /* ---------- Karten ---------- */
 
@@ -317,36 +318,31 @@ body {
 .karte-gruen { background: var(--green-soft); }
 .karte-gelb { background: var(--yellow-soft); }
 
-/* Kachel-Reihe (Übersicht, Konto) */
-.kacheln {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  margin-bottom: 14px;
-}
+/* Übersicht und Heute wie in der App: Karten, deren Zahl mit der Kartenbreite wächst */
+.haupt:has(.uebersicht), .haupt:has(.spalten) { max-width: 1400px; }
 
-.kachel {
-  background: var(--surface);
-  border-radius: var(--radius-karte);
-  box-shadow: var(--schatten);
-  padding: 14px 16px;
-}
+.uebersicht { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 14px; }
+.uebersicht > .karte { grid-column: span 2; margin: 0; }
 
-.kachel small {
-  font-size: 12px;
-  color: var(--muted);
-  display: block;
-}
+.spalten { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.spalten > * { min-width: 0; }
 
-.kachel b {
-  font-size: 23px;
-  font-weight: 600;
-  display: block;
-  margin-top: 2px;
-}
+.zahlkarte { container-type: inline-size; padding: 20px 24px; }
+.zahlkarte p { margin: 0; }
+.zahlkarte > h2 { color: var(--muted); margin: 0; }
+.zahlkarte .zahl_gross { font-size: clamp(34px, 11cqi, 64px); font-weight: 600; line-height: 1.25; }
+.zahlkarte .zahl_gross small { font-size: 0.45em; font-weight: 400; color: var(--muted); }
+.konto_text { color: var(--yellow-text); font-weight: 600; }
 
-.kachel .zusatz { font-size: 12px; color: var(--muted); }
-.kachel.gelb { background: var(--yellow-soft); }
+.monat_karte .umnavigator { justify-content: space-between; }
+.monat_karte .geteilt { height: 16px; border-radius: 8px; background: var(--line); }
+
+/* Auge im Passwortfeld */
+.mit_auge { position: relative; }
+.mit_auge input { width: 100%; padding-right: 46px; }
+.mit_auge input::-ms-reveal { display: none; }
+.auge { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: none; background: none; color: inherit; font-size: 17px; cursor: pointer; opacity: 0.45; }
+.auge[aria-pressed="true"] { opacity: 1; }
 
 /* ---------- Buttons ---------- */
 
@@ -505,7 +501,7 @@ td a:hover { color: var(--green); }
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  height: 150px;
+  height: 225px;
   position: relative;
   padding: 0 4px;
   margin-top: 12px;
@@ -521,15 +517,6 @@ td a:hover { color: var(--green); }
   pointer-events: none;
 }
 
-.grenzlinie span {
-  position: absolute;
-  right: 0;
-  top: -18px;
-  font-size: 11px;
-  color: var(--green);
-  font-weight: 600;
-}
-
 .balken_saeule {
   flex: 1;
   min-width: 0;
@@ -540,7 +527,8 @@ td a:hover { color: var(--green); }
   height: 100%;
 }
 
-.balken_stapel { display: flex; flex-direction: column; justify-content: flex-end; }
+.balken_stapel { display: flex; flex-direction: column; justify-content: flex-end; width: 100%; max-width: 56px; margin: 0 auto; }
+.balken_wert { font-size: 12px; font-weight: 600; text-align: center; margin-bottom: 4px; }
 
 .balken_stapel .konto {
   background: var(--yellow);
@@ -590,15 +578,7 @@ td a:hover { color: var(--green); }
 }
 
 .geteilt .gruen { background: var(--green); }
-.geteilt .gelb { background: var(--yellow); flex: 1; }
-
-.geteilt .grenze {
-  position: absolute;
-  top: -2px;
-  bottom: -2px;
-  border-left: 2px dashed var(--text);
-  opacity: 0.5;
-}
+.geteilt .gelb { background: var(--yellow); }
 
 /* ---------- Kalender ---------- */
 
@@ -781,7 +761,9 @@ dialog h2 { font-size: 17px; margin: 0 0 14px; }
 
   .haupt { padding: 16px 14px 40px; }
 
-  .kacheln { grid-template-columns: 1fr; }
+  .spalten { grid-template-columns: 1fr; }
+  .uebersicht { grid-template-columns: 1fr 1fr; }
+  .balken_wert { display: none; }
 
   .status { padding: 8px 14px; }
 }
@@ -981,7 +963,7 @@ dialog.app_hinweis { max-width: 360px; }
 .plan_tag { display: inline-flex; align-items: center; gap: 10px; min-width: 140px; font-weight: 500; cursor: pointer; margin: 6px 0; }
 .plan_tag input { width: 18px; height: 18px; accent-color: var(--green); }
 .plan_zeiten { display: inline-flex; align-items: center; gap: 8px; }
-.plan_zeiten[hidden] { display: none; }
+.plan_zeiten[hidden], .feld[hidden] { display: none; }
 .plan_zeiten input { width: 120px; }
 
 .unter_titel { font-size: 14px; font-weight: 600; margin: 16px 0 8px; }

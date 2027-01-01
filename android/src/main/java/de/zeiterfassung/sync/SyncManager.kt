@@ -83,13 +83,7 @@ class SyncManager(
             }
             when (response.status.value) {
                 200 -> {
-                    val body = response.body<LoginResponse>()
-                    // Not during a running sync. The flag comes first: the server may be a new one.
-                    mutex.withLock {
-                        store.setFullSyncPending(true)
-                        tokenStore.saveLogin(body.token, serverUrl)
-                        store.setLastSyncError("")
-                    }
+                    connect(response.body<LoginResponse>().token, serverUrl)
                     null // Erfolg
                 }
                 401 -> tr("Username or password is incorrect.")
@@ -99,6 +93,35 @@ class SyncManager(
         } catch (e: Exception) {
             tr("Server unreachable: {0}", e.message ?: e.javaClass.simpleName)
         }
+    }
+
+    /**
+     * Moves to [serverUrl] with the existing device token. Works when the server kept its data
+     * and only the address is new; any other server does not know the token.
+     */
+    suspend fun changeAddress(serverUrl: String): String? {
+        val token = tokenStore.token() ?: return tr("Please sign in on your phone.")
+        return try {
+            val response = postSync(serverUrl, token, SyncRequest(since = Long.MAX_VALUE))
+            when (response.status.value) {
+                200 -> {
+                    response.body<SyncResponse>() // fails if something else answers at this address
+                    connect(token, serverUrl)
+                    null
+                }
+                401 -> tr("This server does not know your sign-in yet. Please enter username and password.")
+                else -> tr("The server responded with {0}: {1}", response.status.value, errorMessage(response))
+            }
+        } catch (e: Exception) {
+            tr("Server unreachable: {0}", e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /** Not during a running sync. The flag comes first: the server may be a new one. */
+    private suspend fun connect(token: String, serverUrl: String) = mutex.withLock {
+        store.setFullSyncPending(true)
+        tokenStore.saveLogin(token, serverUrl)
+        store.setLastSyncError("")
     }
 
     suspend fun logout() {

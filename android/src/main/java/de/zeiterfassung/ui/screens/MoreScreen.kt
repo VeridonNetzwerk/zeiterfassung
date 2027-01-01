@@ -57,11 +57,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import de.zeiterfassung.R
 import de.zeiterfassung.security.ServerUrlCheck
 import de.zeiterfassung.shared.Calculator
 import de.zeiterfassung.shared.Format
+import de.zeiterfassung.shared.Payout
 import de.zeiterfassung.shared.WageRule
 import de.zeiterfassung.shared.WageType
 import de.zeiterfassung.ui.AppViewModel
@@ -391,11 +393,22 @@ private fun aktuelleRegel(regeln: List<WageRule>): WageRule? {
 
 private fun regelText(r: WageRule): String =
     (if (r.type == WageType.HOURLY) tr("{0} per hour", Format.money(r.amountCents)) else tr("{0} per month", Format.money(r.amountCents))) +
-        " · " + tr("Limit {0} h", Format.hm(r.capMinutes))
+        " · " + when (r.payout) {
+            Payout.LIMIT -> tr("Limit {0} h", Format.hm(r.capMinutes))
+            Payout.FIXED -> tr("always {0} h", Format.hm(r.capMinutes))
+            Payout.ALL -> tr("All worked hours")
+        }
+
+private fun auszahlungText(p: Payout) = when (p) {
+    Payout.LIMIT -> tr("You are paid the hours you worked, up to the limit. More hours go to the overtime account, fewer hours mean less pay.")
+    Payout.FIXED -> tr("You are paid the same hours every month. More hours go to the overtime account, missing hours become minus hours.")
+    Payout.ALL -> tr("Every hour you worked is paid. Nothing goes to the overtime account.")
+}
 
 @Composable
 internal fun LohnSeite(vm: AppViewModel, state: UiState) {
     var dialog by remember { mutableStateOf(false) }
+    var bearbeitet by remember { mutableStateOf<WageRule?>(null) }
     val regeln = state.dataset.wages.sortedByDescending { it.validFrom }
     val aktuell = aktuelleRegel(regeln)
 
@@ -414,7 +427,11 @@ internal fun LohnSeite(vm: AppViewModel, state: UiState) {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    tr("Up to {0} h per month are paid out, the rest goes to overtime.", Format.hm(aktuell.capMinutes)),
+                    when (aktuell.payout) {
+                        Payout.LIMIT -> tr("Up to {0} h per month are paid out, the rest goes to overtime.", Format.hm(aktuell.capMinutes))
+                        Payout.FIXED -> tr("{0} h are paid out every month, more or fewer hours go to the overtime account.", Format.hm(aktuell.capMinutes))
+                        Payout.ALL -> auszahlungText(Payout.ALL)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -425,7 +442,7 @@ internal fun LohnSeite(vm: AppViewModel, state: UiState) {
         }
     }
 
-    FilledTonalButton(onClick = { dialog = true }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = CircleShape) {
+    FilledTonalButton(onClick = { bearbeitet = null; dialog = true }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = CircleShape) {
         Text(if (aktuell == null) tr("Enter wage") else tr("Enter a new wage from a date"))
     }
 
@@ -442,6 +459,7 @@ internal fun LohnSeite(vm: AppViewModel, state: UiState) {
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                         )
                     }
+                    TextButton(onClick = { bearbeitet = r; dialog = true }) { Text(tr("Change")) }
                     TextButton(onClick = { vm.deleteWageRule(r.id) }) { Text(tr("Delete"), color = fehlbetragColor()) }
                 }
             }
@@ -449,15 +467,17 @@ internal fun LohnSeite(vm: AppViewModel, state: UiState) {
     }
 
     if (dialog) {
-        var datum by remember { mutableStateOf(LocalDate.now().withDayOfMonth(1).toString()) }
-        var stundenlohn by remember { mutableStateOf(aktuell?.type != WageType.SALARY) }
-        var betrag by remember { mutableStateOf("") }
-        var grenze by remember { mutableStateOf(aktuell?.let { (it.capMinutes / 60).toString() } ?: "160") }
+        var datum by remember { mutableStateOf(bearbeitet?.validFrom ?: LocalDate.now().withDayOfMonth(1).toString()) }
+        val vorlage = bearbeitet ?: aktuell
+        var stundenlohn by remember { mutableStateOf(vorlage?.type != WageType.SALARY) }
+        var betrag by remember { mutableStateOf(bearbeitet?.let { Format.moneyInput(it.amountCents) } ?: "") }
+        var auszahlung by remember { mutableStateOf(vorlage?.payout ?: Payout.LIMIT) }
+        var grenze by remember { mutableStateOf(vorlage?.let { (it.capMinutes / 60).toString() } ?: "160") }
         AlertDialog(
             onDismissRequest = { dialog = false },
             title = { Text(tr("Enter wage")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = stundenlohn, onClick = { stundenlohn = true }, label = { Text(tr("Hourly wage")) })
                         FilterChip(selected = !stundenlohn, onClick = { stundenlohn = false }, label = { Text(tr("Monthly salary")) })
@@ -468,9 +488,18 @@ internal fun LohnSeite(vm: AppViewModel, state: UiState) {
                         singleLine = true, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
-                    OutlinedTextField(
+                    AuswahlFeld(
+                        tr("What is paid out?"), auszahlung.name,
+                        listOf(
+                            Payout.LIMIT.name to tr("Worked hours up to a limit"),
+                            Payout.FIXED.name to tr("Always the same hours"),
+                            Payout.ALL.name to tr("All worked hours"),
+                        ),
+                    ) { auszahlung = Payout.valueOf(it) }
+                    Hinweis(auszahlungText(auszahlung))
+                    if (auszahlung != Payout.ALL) OutlinedTextField(
                         grenze, { grenze = it },
-                        label = { Text(tr("Paid out at most (hours per month)")) },
+                        label = { Text(tr("Paid hours per month")) },
                         singleLine = true, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
@@ -479,7 +508,7 @@ internal fun LohnSeite(vm: AppViewModel, state: UiState) {
             },
             confirmButton = {
                 Button(onClick = {
-                    vm.saveWageRule(datum, if (stundenlohn) WageType.HOURLY else WageType.SALARY, betrag, grenze)
+                    vm.saveWageRule(bearbeitet?.id, datum, if (stundenlohn) WageType.HOURLY else WageType.SALARY, betrag, grenze, auszahlung)
                     dialog = false
                 }) { Text(tr("Save")) }
             },
@@ -518,9 +547,10 @@ internal fun ServerSeite(vm: AppViewModel, state: UiState) {
     } else {
         var benutzer by remember { mutableStateOf("") }
         var passwort by remember { mutableStateOf("") }
+        var sichtbar by remember { mutableStateOf(false) }
         Abschnitt {
             Hinweis(
-                if (wechseln) tr("Enter the new address and sign in with the account on that server. All entries on this phone are then transferred to it.")
+                if (wechseln) tr("Enter the new address. Same server, only the address is new: leave username and password empty. Different server: sign in with the account there. All entries on this phone are then transferred to it.")
                 else tr("Sign in with the account you created in the web interface. After that, the app syncs everything automatically whenever the server is reachable."),
             )
             OutlinedTextField(
@@ -541,7 +571,15 @@ internal fun ServerSeite(vm: AppViewModel, state: UiState) {
             OutlinedTextField(
                 passwort, { passwort = it },
                 label = { Text(tr("Password")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                visualTransformation = PasswordVisualTransformation(),
+                visualTransformation = if (sichtbar) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { sichtbar = !sichtbar }) {
+                        Icon(
+                            painterResource(if (sichtbar) R.drawable.ic_eye_off else R.drawable.ic_eye),
+                            contentDescription = if (sichtbar) tr("Hide password") else tr("Show password"),
+                        )
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
             Button(

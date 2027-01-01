@@ -223,7 +223,7 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.large,
                     ) {
-                        Text(tr("Add sick or vacation"))
+                        Text(tr("Add sick, vacation or holiday"))
                     }
                 }
             }

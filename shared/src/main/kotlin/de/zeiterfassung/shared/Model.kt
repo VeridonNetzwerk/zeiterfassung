@@ -61,7 +61,7 @@ enum class WageType { HOURLY, SALARY }
 /**
  * Lohnregel, gültig ab [validFrom] (ISO-Datum) bis die nächste Regel beginnt.
  * [amountCents] ist bei HOURLY der Stundenlohn, bei SALARY das Monatsgehalt.
- * [capMinutes] ist die monatliche Auszahlungsgrenze.
+ * [capMinutes] sind die monatlich ausgezahlten Stunden, [payout] sagt, wie sie gelten.
  */
 @Serializable
 data class WageRule(
@@ -70,7 +70,18 @@ data class WageRule(
     val type: WageType = WageType.HOURLY,
     val amountCents: Long,
     val capMinutes: Long,
+    val payout: Payout = Payout.LIMIT,
 )
+
+@Serializable
+enum class Payout {
+    /** Gearbeitete Stunden bis zur Grenze, der Rest geht aufs Konto. Weniger Stunden = weniger Geld. */
+    LIMIT,
+    /** Jeden Monat gleich viel; Mehr- und Minusstunden gehen aufs Konto. */
+    FIXED,
+    /** Alles wird ausgezahlt, nichts geht aufs Konto. */
+    ALL,
+}
 
 /** Manuelle Buchung aufs Überstundenkonto, positiv oder negativ. */
 @Serializable
@@ -105,12 +116,12 @@ data class WorkDay(
 @Serializable
 enum class AbsenceKind {
     SICK, VACATION,
-    /** Bezahlter Feiertag; wird berechnet und nie gespeichert. */
+    /** Bezahlter Feiertag: von Hand eingetragen oder berechnet (siehe [Absence.automatic]). */
     HOLIDAY,
 }
 
 /**
- * Ein Tag, an dem nicht gearbeitet wurde, der aber bezahlt zählt (Krankheit, Urlaub).
+ * Ein Tag, an dem nicht gearbeitet wurde, der aber bezahlt zählt (Krankheit, Urlaub, Feiertag).
  * [minutes] zählt wie gearbeitete Zeit in die Monatsabrechnung.
  */
 @Serializable
@@ -120,7 +131,12 @@ data class Absence(
     val kind: AbsenceKind,
     val minutes: Long,
     val note: String = "",
-)
+) {
+    /** Calculated from the country's holidays, never stored. */
+    val automatic: Boolean get() = id.startsWith(AUTO_HOLIDAY_ID)
+}
+
+const val AUTO_HOLIDAY_ID = "holiday-"
 
 @Serializable
 data class AppSettings(

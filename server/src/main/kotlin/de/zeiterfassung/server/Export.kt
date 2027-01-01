@@ -119,7 +119,7 @@ class Export(private val zone: ZoneId) {
                 table.addCell(absCell(Format.dayDate(day)))
                 table.addCell(PdfPCell(phrase(absenceLabel(item.kind), font(9f, Font.BOLD))).apply { colspan = 3; setPadding(5f); borderColor = light })
                 table.addCell(absCell(Format.hm(item.minutes), right = true))
-                table.addCell(absCell(if (item.kind == AbsenceKind.HOLIDAY) tr("automatic") else tr("entered")))
+                table.addCell(absCell(if (item.automatic) tr("automatic") else tr("entered")))
                 table.addCell(absCell(item.note))
                 continue
             }

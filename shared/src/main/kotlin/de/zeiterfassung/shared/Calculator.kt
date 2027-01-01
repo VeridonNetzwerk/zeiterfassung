@@ -36,7 +36,7 @@ data class Dataset(
             .mapNotNull { h ->
                 val minutes = calc.scheduledMinutes(settings, h.date)
                 if (minutes <= 0) null
-                else Absence("holiday-${h.date}", h.date.toString(), AbsenceKind.HOLIDAY, minutes, h.name)
+                else Absence("$AUTO_HOLIDAY_ID${h.date}", h.date.toString(), AbsenceKind.HOLIDAY, minutes, h.name)
             }
         return if (extra.isEmpty()) this else copy(absences = absences + extra)
     }
@@ -55,7 +55,7 @@ data class Dataset(
                 adjustments = decode(RecordTypes.ADJUSTMENT, OvertimeAdjustment.serializer()),
                 payments = decode(RecordTypes.PAYMENT, MonthPayment.serializer()),
                 settings = decode(RecordTypes.SETTINGS, AppSettings.serializer()).firstOrNull() ?: AppSettings(),
-                absences = decode(RecordTypes.ABSENCE, Absence.serializer()).filter { it.kind != AbsenceKind.HOLIDAY },
+                absences = decode(RecordTypes.ABSENCE, Absence.serializer()),
             )
         }
     }
@@ -66,7 +66,7 @@ data class MonthSummary(
     val yearMonth: String,
     /** Nur die tatsächlich gearbeitete Zeit aus Schichten. */
     val workedMinutes: Long,
-    /** Krank und Urlaub; zählt wie Arbeitszeit. */
+    /** Krank, Urlaub und Feiertage; zählt wie Arbeitszeit. */
     val absenceMinutes: Long = 0,
     /** Gearbeitet + Krank/Urlaub: Grundlage für Auszahlung und Konto. */
     val totalMinutes: Long = workedMinutes + absenceMinutes,
@@ -130,9 +130,12 @@ class Calculator(private val zone: ZoneId) {
         val total = worked + absent
         val monthEnd = ym.atEndOfMonth()
         val endRule = ruleAt(ds.wages, monthEnd)
-        val cap = endRule?.capMinutes
-        val payable = if (cap == null) total else minOf(total, cap)
-        val toAccount = total - payable
+        val closed = ym.isBefore(YearMonth.from(dateOf(now)))
+        val cap = endRule?.takeIf { it.payout != Payout.ALL }?.capMinutes
+        val fixed = endRule?.payout == Payout.FIXED
+        val payable = if (cap == null) total else if (fixed) cap else minOf(total, cap)
+        // Minusstunden stehen erst fest, wenn der Monat vorbei ist.
+        val toAccount = (total - payable).let { if (closed) it else it.coerceAtLeast(0) }
         // Schichten und Abwesenheiten chronologisch, jeweils mit ihrem Tag und ihren Minuten.
         val items = (shifts.map { dateOf(it.start) to it.workedMinutes(now) } +
             absences.map { LocalDate.parse(it.date) to it.minutes.coerceAtLeast(0) }).sortedBy { it.first }
@@ -152,6 +155,8 @@ class Calculator(private val zone: ZoneId) {
                     centMinutes += take * rate
                     remaining -= take
                 }
+                // Feste Auszahlung: auch nicht gearbeitete Stunden werden bezahlt.
+                centMinutes += remaining * endRule.amountCents
                 roundDiv(centMinutes, 60)
             }
         }
@@ -161,7 +166,6 @@ class Calculator(private val zone: ZoneId) {
         val missing = if (diff != null && diff < 0 && endRule?.type == WageType.HOURLY && endRule.amountCents > 0) {
             roundDiv(-diff * 60, endRule.amountCents)
         } else null
-        val current = YearMonth.from(dateOf(now))
         return MonthSummary(
             yearMonth = ym.toString(),
             workedMinutes = worked,
@@ -177,7 +181,7 @@ class Calculator(private val zone: ZoneId) {
             paymentNote = payment?.note ?: "",
             differenceCents = diff,
             missingMinutes = missing,
-            closed = ym.isBefore(current),
+            closed = closed,
             shiftCount = shifts.size,
             sickDays = absences.count { it.kind == AbsenceKind.SICK },
             vacationDays = absences.count { it.kind == AbsenceKind.VACATION },
@@ -185,15 +189,23 @@ class Calculator(private val zone: ZoneId) {
         )
     }
 
-    /** Alle Monate, in denen es Schichten oder Zahlungen gibt, aufsteigend. */
-    fun activeMonths(ds: Dataset): List<YearMonth> =
-        (ds.shifts.map { monthOf(it) } + ds.absences.mapNotNull { absenceMonth(it) } + ds.payments.mapNotNull { runCatching { YearMonth.parse(it.yearMonth) }.getOrNull() })
+    /**
+     * Alle Monate, in denen es Schichten oder Zahlungen gibt, aufsteigend. Bei fester Auszahlung
+     * auch leere Monate dazwischen, denn dort entstehen Minusstunden.
+     */
+    fun activeMonths(ds: Dataset, now: Long): List<YearMonth> {
+        val active = (ds.shifts.map { monthOf(it) } + ds.absences.mapNotNull { absenceMonth(it) } + ds.payments.mapNotNull { runCatching { YearMonth.parse(it.yearMonth) }.getOrNull() })
             .distinct().sorted()
+        val current = YearMonth.from(dateOf(now))
+        val empty = generateSequence(active.firstOrNull()) { it.plusMonths(1) }.takeWhile { it.isBefore(current) }
+            .filter { ruleAt(ds.wages, it.atEndOfMonth())?.payout == Payout.FIXED }
+        return (active + empty).distinct().sorted()
+    }
 
     /** Stand des Überstundenkontos: abgeschlossene Monate + manuelle Buchungen. */
     fun overtimeBalance(ds: Dataset, now: Long): Long {
         val current = YearMonth.from(dateOf(now))
-        val fromMonths = activeMonths(ds).filter { it.isBefore(current) }.sumOf { month(ds, it, now).toAccountMinutes }
+        val fromMonths = activeMonths(ds, now).filter { it.isBefore(current) }.sumOf { month(ds, it, now).toAccountMinutes }
         return fromMonths + ds.adjustments.sumOf { it.minutes }
     }
 
@@ -203,7 +215,7 @@ class Calculator(private val zone: ZoneId) {
     /** Bewegungen des Kontos, chronologisch: Monate und Buchungen. */
     fun accountMovements(ds: Dataset, now: Long): List<AccountMovement> {
         val current = YearMonth.from(dateOf(now))
-        val fromMonths = activeMonths(ds).filter { it.isBefore(current) }.map {
+        val fromMonths = activeMonths(ds, now).filter { it.isBefore(current) }.map {
             val m = month(ds, it, now)
             AccountMovement(date = it.atEndOfMonth().toString(), minutes = m.toAccountMinutes, label = Format.monthName(it), adjustmentId = null)
         }.filter { it.minutes != 0L }
@@ -245,8 +257,8 @@ class Calculator(private val zone: ZoneId) {
 
     fun overview(ds: Dataset, year: Int, now: Long): Overview {
         val currentYm = YearMonth.from(dateOf(now))
-        val months = activeMonths(ds).filter { it.year == year }.map { month(ds, it, now) }.sortedByDescending { it.yearMonth }
-        val open = activeMonths(ds).map { month(ds, it, now) }
+        val months = activeMonths(ds, now).filter { it.year == year }.map { month(ds, it, now) }.sortedByDescending { it.yearMonth }
+        val open = activeMonths(ds, now).map { month(ds, it, now) }
             .sumOf { m -> m.differenceCents?.takeIf { it < 0 }?.let { -it } ?: 0L }
         return Overview(
             year = year,

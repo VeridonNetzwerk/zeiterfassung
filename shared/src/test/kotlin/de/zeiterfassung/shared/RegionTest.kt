@@ -118,6 +118,18 @@ class RegionTest {
     }
 
     @Test
+    fun `a holiday entered by hand is kept and replaces the automatic one`() {
+        val now = t("2026-12-20T10:00")
+        val own = Absence("x", "2026-12-25", AbsenceKind.HOLIDAY, 300)
+        val record = SyncRecord(RecordTypes.ABSENCE, "x", ZJson.encodeToJsonElement(Absence.serializer(), own), 1)
+        val ds = Dataset.fromRecords(listOf(record)).copy(settings = plan)
+        val month = calc.month(ds.withPaidHolidays(calc, now), YearMonth.of(2026, 12), now)
+        assertEquals(1, month.holidayDays)
+        assertEquals(300, month.absenceMinutes)
+        assertTrue(!own.automatic && Dataset(settings = plan).withPaidHolidays(calc, now).absences.single().automatic)
+    }
+
+    @Test
     fun `no reminder on a public holiday`() {
         val ds = Dataset(settings = plan)
         assertNull(calc.missedShift(ds, t("2026-12-25T10:00")))

@@ -131,14 +131,18 @@ class AppController(private val context: Context) {
         return null
     }
 
-    suspend fun saveWageRule(validFrom: String, type: de.zeiterfassung.shared.WageType, amountCents: Long, capHours: Long): String? {
+    suspend fun saveWageRule(
+        id: String?, validFrom: String, type: de.zeiterfassung.shared.WageType, amountCents: Long, capHours: Long, payout: de.zeiterfassung.shared.Payout,
+    ): String? {
         val error = store.saveWageRule(
             de.zeiterfassung.shared.WageRule(
-                id = java.util.UUID.randomUUID().toString(),
+                // Only one rule can start on a day.
+                id = id ?: store.datasetOnce().wages.firstOrNull { it.validFrom == validFrom }?.id ?: java.util.UUID.randomUUID().toString(),
                 validFrom = validFrom,
                 type = type,
                 amountCents = amountCents,
                 capMinutes = capHours * 60,
+                payout = payout,
             )
         )
         if (error == null) afterChange()
@@ -212,7 +216,7 @@ class AppController(private val context: Context) {
     // ---------- Krank / Urlaub / vergessene Schicht ----------
 
     /**
-     * Trägt Krank oder Urlaub von [fromIso] bis [toIso] ein. Ein einzelner Tag gilt
+     * Trägt Krank, Urlaub oder Feiertag von [fromIso] bis [toIso] ein. Ein einzelner Tag gilt
      * immer; bei mehreren Tagen nur die Tage, an denen laut Plan gearbeitet wird
      * (ohne Plan: alle Tage außer den in dem Land üblichen freien Tagen). [minutesPerDay] null = Stunden laut Plan.
      * Ein vorhandener Eintrag am selben Tag wird ersetzt. Gibt Fehler oder null zurück.
@@ -415,6 +419,13 @@ class AppController(private val context: Context) {
 
     suspend fun login(serverUrl: String, username: String, password: String): String? {
         val error = syncManager.login(serverUrl, username, password)
+        if (error == null) syncNow()
+        return error
+    }
+
+    /** New server address with the sign-in this phone already has. */
+    suspend fun changeAddress(serverUrl: String): String? {
+        val error = syncManager.changeAddress(serverUrl)
         if (error == null) syncNow()
         return error
     }

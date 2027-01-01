@@ -163,10 +163,28 @@ fun MonthsScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier
     })
 }
 
+/** Auszahlbar grün, Konto gelb, grau fehlt noch bis zur Grenze. */
+@Composable
+internal fun StundenBalken(summary: MonthSummary) {
+    val offen = (summary.capMinutes ?: 0) - summary.totalMinutes
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(14.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+    ) {
+        // Compose erlaubt kein weight(0): leere Teile werden weggelassen.
+        val gruen = minOf(summary.totalMinutes, summary.payableMinutes)
+        if (gruen > 0) Box(Modifier.weight(gruen.toFloat()).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+        if (summary.toAccountMinutes > 0) Box(Modifier.weight(summary.toAccountMinutes.toFloat()).fillMaxHeight().background(kontoGelb()))
+        if (offen > 0) Spacer(Modifier.weight(offen.toFloat()))
+    }
+}
+
 @Composable
 private fun Summary(summary: MonthSummary, calc: Calculator) {
     val gruen = MaterialTheme.colorScheme.primary
-    val gelb = kontoGelb()
 
     Text(
         tr("Worked: {0} h", Format.hm(summary.workedMinutes)),
@@ -187,24 +205,7 @@ private fun Summary(summary: MonthSummary, calc: Calculator) {
     }
     Spacer(Modifier.height(8.dp))
 
-    // Geteilter Balken: auszahlbar grün, Konto gelb
-    // Compose erlaubt kein weight(0): leere Teile werden weggelassen, ohne
-    // Stunden zeigt der Balken nur die graue Fläche.
-    val gesamt = summary.totalMinutes.coerceAtLeast(1)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(14.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-    ) {
-        if (summary.payableMinutes > 0) {
-            Box(Modifier.weight(summary.payableMinutes.toFloat() / gesamt).fillMaxHeight().background(gruen))
-        }
-        if (summary.toAccountMinutes > 0) {
-            Box(Modifier.weight(summary.toAccountMinutes.toFloat() / gesamt).fillMaxHeight().background(gelb))
-        }
-    }
+    StundenBalken(summary)
     Spacer(Modifier.height(4.dp))
     Row(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -214,7 +215,8 @@ private fun Summary(summary: MonthSummary, calc: Calculator) {
             modifier = Modifier.weight(1f),
         )
         Text(
-            tr("{0} h to overtime", Format.hm(summary.toAccountMinutes)),
+            if (summary.toAccountMinutes < 0) tr("Minus hours: {0} h", Format.hm(-summary.toAccountMinutes))
+            else tr("{0} h to overtime", Format.hm(summary.toAccountMinutes)),
             style = MaterialTheme.typography.bodySmall,
             color = kontoText(),
         )

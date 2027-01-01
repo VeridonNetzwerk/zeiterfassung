@@ -205,6 +205,23 @@ class CalculatorTest {
         assertNull(calc.validate(genau, emptyList(), now))
     }
 
+    @Test
+    fun `feste Auszahlung sammelt Minusstunden, auch in leeren Monaten`() {
+        // now liegt im Dezember 2026: September +5, Oktober leer, November −10, Dezember läuft.
+        val ds = Dataset(shifts = hoursIn("2026-09", 40) + hoursIn("2026-11", 25) + hoursIn("2026-12", 6), wages = listOf(hourly.copy(payout = Payout.FIXED)))
+        val november = calc.month(ds, YearMonth.of(2026, 11), now)
+        assertEquals(-10 * 60L, november.toAccountMinutes)
+        assertEquals(35 * 60L, november.payableMinutes)
+        assertEquals(49700L, november.expectedCents)
+        assertEquals((5 - 35 - 10) * 60L, calc.overtimeBalance(ds, now))
+        assertEquals(calc.overtimeBalance(ds, now), calc.overtimePreview(ds, now))
+        assertEquals(calc.overtimeBalance(ds, now), calc.accountMovements(ds, now).last().balanceAfter)
+
+        val alles = calc.month(ds.copy(wages = listOf(hourly.copy(payout = Payout.ALL))), YearMonth.of(2026, 9), now)
+        assertEquals(0L, alles.toAccountMinutes)
+        assertEquals(40 * 1420L, alles.expectedCents)
+    }
+
     // ---------- Arbeitsplan, Krank/Urlaub, automatische Pause ----------
 
     private val plan = AppSettings(

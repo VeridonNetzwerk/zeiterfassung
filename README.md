@@ -43,9 +43,9 @@ record of their hours, independent of what the employer writes down.
 out what each month should pay. Add what you really received, and you see at once whether
 something is missing, in money and in hours.
 
-**Overtime account.** Set how many hours are paid per month at most. Everything above goes
-to your overtime account. A month with fewer hours does not touch it, and you can add manual
-entries at any time.
+**Overtime account.** Choose how you are paid: the hours you worked up to a limit, the same
+hours every month, or everything you worked. Extra hours go to your overtime account. With the
+same hours every month, missing hours become minus hours. You can add manual entries at any time.
 
 <table>
 <tr>

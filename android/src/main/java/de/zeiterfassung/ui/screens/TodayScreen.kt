@@ -5,16 +5,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,7 +29,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -50,12 +49,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.zeiterfassung.R
 import de.zeiterfassung.shared.Calculator
+import de.zeiterfassung.shared.Dataset
 import de.zeiterfassung.shared.Format
 import de.zeiterfassung.shared.Shift
 import de.zeiterfassung.ui.AppViewModel
 import de.zeiterfassung.ui.UiState
 import de.zeiterfassung.ui.ZweiSpalten
 import de.zeiterfassung.ui.fehlbetragColor
+import de.zeiterfassung.ui.kontoText
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -64,7 +65,7 @@ import java.util.Locale
 
 /**
  * Heute: oben die Stempelkarte (bereit / Schicht läuft / Pause), darunter
- * Woche und Monat nebeneinander und groß das Überstundenkonto.
+ * der Monat mit Fortschritt (zurückblätterbar), die Woche und groß das Überstundenkonto.
  * Quer steht die Stempelkarte links, die Zahlen rechts.
  */
 @Composable
@@ -83,40 +84,12 @@ fun TodayScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier)
         StempelKarte(running, now, vm)
         StempelzeitenKarte(dataset, now, vm)
     }, rechts = {
-        val month = calc.month(dataset, YearMonth.from(calc.dateOf(now)), now)
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            ZahlKachel(
-                label = tr("This week"),
-                wert = Format.hm(calc.weekMinutes(dataset, now)),
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
-            ZahlKachel(
-                label = tr("This month"),
-                wert = Format.hm(month.totalMinutes),
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            ) {
-                val cap = month.capMinutes
-                if (cap != null && cap > 0) {
-                    Spacer(Modifier.height(10.dp))
-                    LinearProgressIndicator(
-                        progress = { (month.totalMinutes.toFloat() / cap).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(6.dp),
-                        strokeCap = StrokeCap.Round,
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        tr("of {0} h payable", Format.hm(cap)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                    )
-                }
-            }
-        }
+        MonatsKarte(dataset, calc, now)
+        ZahlKachel(
+            label = tr("This week"),
+            wert = Format.hm(calc.weekMinutes(dataset, now)),
+            modifier = Modifier.fillMaxWidth(),
+        )
         val konto = calc.overtimePreview(dataset, now)
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -144,6 +117,63 @@ fun TodayScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier)
             }
         }
     })
+}
+
+/** Fortschritt eines Monats: Stunden, Balken bis zur Grenze und Überstunden; ältere Monate per Pfeil. */
+@Composable
+private fun MonatsKarte(dataset: Dataset, calc: Calculator, now: Long) {
+    var zurueck by rememberSaveable { mutableIntStateOf(0) }
+    val ym = YearMonth.from(calc.dateOf(now)).minusMonths(zurueck.toLong())
+    val m = calc.month(dataset, ym, now)
+    val cap = m.capMinutes?.takeIf { it > 0 }
+    val grau = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(Format.monthName(ym), style = MaterialTheme.typography.labelLarge, color = grau, modifier = Modifier.weight(1f))
+                IconButton(onClick = { zurueck++ }) {
+                    Icon(painterResource(R.drawable.ic_chevron), contentDescription = tr("Previous month"), modifier = Modifier.rotate(180f))
+                }
+                IconButton(onClick = { zurueck-- }, enabled = zurueck > 0) {
+                    Icon(painterResource(R.drawable.ic_chevron), contentDescription = tr("Next month"))
+                }
+            }
+            Column(Modifier.padding(end = 12.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(stundenText(Format.hm(m.totalMinutes)), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+                    if (cap != null) Text(
+                        tr("of {0} h", Format.hm(cap)),
+                        style = MaterialTheme.typography.bodyLarge, color = grau,
+                        modifier = Modifier.padding(start = 8.dp, bottom = 5.dp),
+                    )
+                }
+                if (cap != null) {
+                    Spacer(Modifier.height(10.dp))
+                    StundenBalken(m)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        when {
+                            m.toAccountMinutes > 0 -> tr("Target reached · {0} h overtime", Format.signedHm(m.toAccountMinutes))
+                            m.totalMinutes >= cap -> tr("Target reached")
+                            m.toAccountMinutes < 0 -> tr("Minus hours: {0} h", Format.hm(-m.toAccountMinutes))
+                            m.closed -> tr("{0} h short", Format.hm(cap - m.totalMinutes))
+                            else -> tr("{0} h to go", Format.hm(cap - m.totalMinutes))
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = when {
+                            m.toAccountMinutes > 0 -> kontoText()
+                            m.closed && m.totalMinutes < cap -> fehlbetragColor()
+                            else -> grau
+                        },
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** „12:30 h" mit kleinerem, leichterem „h". */

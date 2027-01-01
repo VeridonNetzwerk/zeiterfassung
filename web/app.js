@@ -464,7 +464,7 @@ function datasetAusRecords(records) {
     buchungen: hole("adjustment").sort((a, b) => String(a.date).localeCompare(String(b.date))),
     zahlungen: hole("payment"),
     einstellungen: hole("settings")[0] || { id: "global", employerName: "", reminderHours: 9 },
-    abwesenheiten: hole("absence").filter((a) => a.kind !== "HOLIDAY").sort((a, b) => String(a.date).localeCompare(String(b.date))),
+    abwesenheiten: hole("absence").sort((a, b) => String(a.date).localeCompare(String(b.date))),
   };
   const e = zustand.dataset.einstellungen;
   zustand.dataset.leer = !live.some((r) => r.type !== "settings") && !e.employerName && !(e.schedule || []).length;
@@ -637,7 +637,7 @@ function umnavigator(titel, onZurueck, onWeiter) {
   return h("div", { class: "umnavigator" },
     h("button", { class: "pfeil", type: "button", "aria-label": tr("Back"), onclick: onZurueck }, "‹"),
     h("span", { class: "titel" }, titel),
-    h("button", { class: "pfeil", type: "button", "aria-label": tr("Next"), onclick: onWeiter }, "›"));
+    h("button", { class: "pfeil", type: "button", "aria-label": tr("Next"), disabled: !onWeiter, onclick: onWeiter }, "›"));
 }
 
 /** Fehlermeldung im Hauptbereich anzeigen. */
@@ -651,6 +651,16 @@ function feld(labelText, eingabe, hinweis) {
     h("label", {}, labelText),
     eingabe,
     hinweis ? h("span", { class: "hinweis" }, hinweis) : null);
+}
+
+/** Passwortfeld mit Auge zum Ein- und Ausblenden. */
+function mitAuge(eingabe) {
+  const knopf = h("button", { type: "button", class: "auge", "aria-label": tr("Show password"), "aria-pressed": "false", onclick: () => {
+    const zeigen = eingabe.type === "password";
+    eingabe.type = zeigen ? "text" : "password";
+    knopf.setAttribute("aria-pressed", String(zeigen));
+  } }, "👁");
+  return h("div", { class: "mit_auge" }, eingabe, knopf);
 }
 
 /* ==================== Anmeldung und Ersteinrichtung ==================== */
@@ -689,7 +699,7 @@ function zeigeAuth(modus) {
     }
   } },
     feld(tr("Username"), feldBenutzer),
-    feld(tr("Password"), feldPasswort, istSetup ? tr("At least 10 characters.") : null),
+    feld(tr("Password"), mitAuge(feldPasswort), istSetup ? tr("At least 10 characters.") : null),
     fehlerBox,
     knopf);
 
@@ -964,24 +974,19 @@ async function zeigeUebersicht(main, parameter) {
       h("a", { href: "#kalender" }, tr("Fix in calendar"))));
   }
 
-  // Kacheln: aktueller Monat, offen vom Arbeitgeber, Überstundenkonto.
-  const cm = uebersicht.currentMonth;
-  const kacheln = h("div", { class: "kacheln" },
-    h("div", { class: "kachel" },
-      h("small", {}, tr("{0} so far", monthName(cm.yearMonth))),
-      h("b", { class: "tnum" }, `${hm(cm.totalMinutes ?? cm.workedMinutes)} h`),
-      h("span", { class: "zusatz" }, cm.capMinutes != null
-        ? tr("of {0} h payable", hm(cm.capMinutes))
-        : tr("no wage rule yet"))),
-    h("div", { class: "kachel" },
-      h("small", {}, tr("Owed by employer")),
-      h("b", { class: `tnum ${uebersicht.openCents > 0 ? "warn" : "ok"}` }, euro(uebersicht.openCents)),
-      h("span", { class: "zusatz" }, uebersicht.openCents > 0 ? tr("paid too little") : tr("nothing owed"))),
-    h("div", { class: "kachel gelb" },
-      h("small", {}, tr("Overtime account")),
-      h("b", { class: "tnum" }, signedHm(uebersicht.overtimePreviewMinutes)),
-      h("span", { class: "zusatz" }, tr("Balance {0} · incl. current month", signedHm(uebersicht.overtimeBalanceMinutes)))));
-  kinder.push(kacheln);
+  // Wie in der App: Monat mit Fortschritt, Überstundenkonto, darunter Woche und offener Betrag.
+  const zahlKarte = (titel, zahl, zusatz, klasse = "") => h("section", { class: `karte zahlkarte ${klasse}` },
+    h("h2", {}, titel),
+    h("p", { class: "zahl_gross tnum" }, zahl),
+    zusatz ? h("p", { class: "gedaempft" }, zusatz) : null);
+  const stunden = (text) => [text, h("small", {}, " h")];
+  kinder.push(h("div", { class: "uebersicht" },
+    monatsKarte(),
+    zahlKarte(tr("Overtime account"), stunden(signedHm(uebersicht.overtimePreviewMinutes)),
+      tr("Balance {0} · incl. current month", signedHm(uebersicht.overtimeBalanceMinutes)), "karte-gelb"),
+    zahlKarte(tr("This week"), stunden(hm(uebersicht.weekMinutes))),
+    zahlKarte(tr("Owed by employer"), h("span", { class: uebersicht.openCents > 0 ? "warn" : "" }, euro(uebersicht.openCents)),
+      uebersicht.openCents > 0 ? tr("paid too little") : tr("nothing owed"))));
 
   kinder.push(balkenChart(uebersicht));
   kinder.push(monatsTabelle(uebersicht));
@@ -993,26 +998,26 @@ async function zeigeUebersicht(main, parameter) {
  * grün = auszahlbar, gelb = aufs Konto, gestrichelte Linie bei der Grenze.
  */
 function balkenChart(uebersicht) {
-  const monate = [...uebersicht.months].sort((a, b) => a.yearMonth.localeCompare(b.yearMonth));
-  // Den laufenden Monat ergänzen, falls noch keine Daten in ihm liegen.
-  const istAktuellesJahr = uebersicht.year === new Date().getFullYear();
-  if (istAktuellesJahr && !monate.some((m) => m.yearMonth === uebersicht.currentMonth.yearMonth)) {
-    monate.push(uebersicht.currentMonth);
-  }
+  // Immer zwölf Plätze, damit wenige Monate nicht zu riesigen Balken werden.
+  const monate = Array.from({ length: 12 }, (_, i) => {
+    const ym = `${uebersicht.year}-${pad2(i + 1)}`;
+    return uebersicht.months.find((m) => m.yearMonth === ym) || { yearMonth: ym, totalMinutes: 0, payableMinutes: 0, toAccountMinutes: 0, closed: true };
+  });
 
   const grenze = uebersicht.currentMonth.capMinutes;
-  const plotHoehe = 110; // px für die Balken, darunter bleiben die Beschriftungen
+  const plotHoehe = 180; // px für die Balken, darunter bleiben die Beschriftungen
   const labelHoehe = 24;
   const maxMinuten = Math.max(60,
     grenze != null ? grenze : 0,
-    ...monate.map((m) => m.totalMinutes ?? m.workedMinutes));
+    ...monate.map((m) => m.totalMinutes));
 
   const Balken = [];
   for (const m of monate) {
-    const hoeheGruen = Math.round((m.payableMinutes / maxMinuten) * plotHoehe);
+    const hoeheGruen = Math.round((Math.min(m.totalMinutes, m.payableMinutes) / maxMinuten) * plotHoehe);
     const hoeheGelb = Math.round((m.toAccountMinutes / maxMinuten) * plotHoehe);
     const laeuft = !m.closed;
-    Balken.push(h("div", { class: `balken_saeule${laeuft ? " läuft" : ""}` },
+    Balken.push(h("div", { class: `balken_saeule${laeuft ? " laeuft" : ""}` },
+      m.totalMinutes > 0 ? h("span", { class: "balken_wert tnum" }, hm(m.totalMinutes)) : null,
       h("div", { class: `balken_stapel${hoeheGelb === 0 ? " einzig" : ""}` },
         hoeheGelb > 0 ? h("div", { class: "konto", style: `height:${hoeheGelb}px`, title: tr("{0} h to overtime", hm(m.toAccountMinutes)) }) : null,
         h("div", { class: "ausgezahlt", style: `height:${hoeheGruen}px`, title: tr("{0} h payable", hm(m.payableMinutes)) }),
@@ -1021,8 +1026,7 @@ function balkenChart(uebersicht) {
   }
 
   const grenzlinie = grenze != null
-    ? h("div", { class: "grenzlinie", style: `bottom:${labelHoehe + Math.round((grenze / maxMinuten) * plotHoehe)}px` },
-        h("span", {}, `${hm(grenze)} h`))
+    ? h("div", { class: "grenzlinie", style: `bottom:${labelHoehe + Math.round((grenze / maxMinuten) * plotHoehe)}px` })
     : null;
 
   return h("div", { class: "karte" },
@@ -1033,7 +1037,7 @@ function balkenChart(uebersicht) {
     h("div", { class: "legende" },
       h("span", {}, h("i", { style: "background:var(--green)" }), tr("Payable")),
       h("span", {}, h("i", { style: "background:#E9B949" }), tr("to overtime")),
-      grenze != null ? h("span", {}, tr("Limit per month")) : null));
+      grenze != null ? h("span", {}, "- - ", tr("Limit {0} h", hm(grenze))) : null));
 }
 
 /** Tabelle aller Monate mit Differenz; jede Zeile verlinkt auf die Monatsansicht. */
@@ -1139,7 +1143,7 @@ async function zeigeKalender(main, parameter) {
       onclick: () => { location.hash = `#kalender?ym=${ym}&tag=${iso}`; },
     },
       String(day),
-      schichtenDesTages.length > 0 ? h("span", { class: `schicht_balken${laeuftEine ? " läuft" : ""}`, "aria-hidden": "true" }) : null));
+      schichtenDesTages.length > 0 ? h("span", { class: `schicht_balken${laeuftEine ? " laeuft" : ""}`, "aria-hidden": "true" }) : null));
   }
 
   // Detailbereich des gewählten Tages.
@@ -1169,7 +1173,7 @@ async function zeigeKalender(main, parameter) {
         class: "btn btn-weise",
         type: "button",
         onclick: () => abwesenheitDialog(tag, "VACATION"),
-      }, tr("Sick or vacation"))));
+      }, tr("Sick, vacation or holiday"))));
 
   leerUndFuell(main,
     seitenkopf(tr("Calendar"), umnavigator(monthName(ym),
@@ -1389,6 +1393,38 @@ function openShiftDialog(schicht, defaultDateIso) {
   dialog.addEventListener("close", () => dialog.remove());
 }
 
+/** Auszahlbar grün, Konto gelb, der Rest fehlt noch bis zur Grenze. */
+function stundenBalken(s) {
+  const ganz = Math.max(s.totalMinutes, s.capMinutes ?? 0, 1);
+  return h("div", { class: "geteilt", role: "img", "aria-label": tr("{0} h payable, {1} h to overtime", hm(s.payableMinutes), hm(s.toAccountMinutes)) },
+    h("div", { class: "gruen", style: `width:${(Math.min(s.totalMinutes, s.payableMinutes) / ganz) * 100}%` }),
+    h("div", { class: "gelb", style: `width:${(Math.max(0, s.toAccountMinutes) / ganz) * 100}%` }));
+}
+
+/** Fortschritt eines Monats wie in der App; die Pfeile blättern nur in dieser Karte. */
+function monatsKarte() {
+  const karte = h("section", { class: "karte zahlkarte monat_karte", "aria-label": tr("This month") });
+  const zeige = async (ym) => {
+    let s;
+    try { s = (await api(`/api/v1/month/${ym}`)).summary; } catch (e) { zeigeFehler(karte, e); return; }
+    const grenze = s.capMinutes || null;
+    const offen = grenze - s.totalMinutes;
+    const [text, klasse] = !grenze ? [s.wageType ? "" : tr("no wage rule yet"), "gedaempft"]
+      : s.toAccountMinutes > 0 ? [tr("Target reached · {0} h overtime", signedHm(s.toAccountMinutes)), "konto_text"]
+      : offen <= 0 ? [tr("Target reached"), "ok"]
+      : s.toAccountMinutes < 0 ? [tr("Minus hours: {0} h", hm(-s.toAccountMinutes)), "warn"]
+      : s.closed ? [tr("{0} h short", hm(offen)), "warn"]
+      : [tr("{0} h to go", hm(offen)), "gedaempft"];
+    leerUndFuell(karte,
+      umnavigator(monthName(ym), () => zeige(ymVerschiebe(ym, -1)), ym < heuteYm() ? () => zeige(ymVerschiebe(ym, 1)) : null),
+      h("p", { class: "zahl_gross tnum" }, hm(s.totalMinutes), h("small", {}, ` h ${grenze ? tr("of {0} h", hm(grenze)) : ""}`)),
+      grenze ? stundenBalken(s) : null,
+      h("p", { class: klasse }, text));
+  };
+  zeige(heuteYm());
+  return karte;
+}
+
 /* ==================== Seite: Monate ==================== */
 
 async function zeigeMonate(main, parameter) {
@@ -1410,8 +1446,6 @@ async function zeigeMonate(main, parameter) {
   // Zusammenfassung: gearbeitet, geteilter Balken, erwarteter Betrag, Differenz.
   const gesamt = s.totalMinutes ?? s.workedMinutes;
   const abwesenheiten = daten.absences || [];
-  const gruenAnteil = gesamt > 0 ? (s.payableMinutes / gesamt) * 100 : 0;
-  const grenzeSetzbar = s.capMinutes != null && gesamt > 0 && s.capMinutes < gesamt;
 
   let differenzZeile;
   if (s.differenceCents != null) {
@@ -1435,13 +1469,11 @@ async function zeigeMonate(main, parameter) {
           h("b", { class: "tnum" }, `${hm(s.absenceMinutes)} h`))
       : null,
     s.absenceMinutes > 0 ? h("div", { class: "zeile" }, h("span", {}, tr("Total")), h("b", { class: "tnum" }, `${hm(gesamt)} h`)) : null,
-    h("div", { class: "geteilt", role: "img", "aria-label": tr("{0} h payable, {1} h to overtime", hm(s.payableMinutes), hm(s.toAccountMinutes)) },
-      h("div", { class: "gruen", style: `width:${gesamt > 0 ? gruenAnteil : 0}%` }),
-      h("div", { class: "gelb", style: gesamt > 0 ? "" : "display:none" }),
-      grenzeSetzbar ? h("div", { class: "grenze", style: `left:${(s.capMinutes / gesamt) * 100}%` }) : null),
+    stundenBalken(s),
     h("div", { class: "legende" },
       h("span", {}, h("i", { style: "background:var(--green)" }), tr("{0} h payable", hm(s.payableMinutes))),
       s.toAccountMinutes > 0 ? h("span", {}, h("i", { style: "background:#E9B949" }), tr("+{0} h to overtime", hm(s.toAccountMinutes))) : null,
+      s.toAccountMinutes < 0 ? h("span", {}, tr("Minus hours: {0} h", hm(-s.toAccountMinutes))) : null,
       s.capMinutes != null ? h("span", {}, tr("Limit {0} h", hm(s.capMinutes))) : null),
     h("div", { class: "zeile" }, h("span", {}, tr("Expected")),
       h("b", { class: "tnum" }, s.expectedCents != null ? euro(s.expectedCents) : tr("no wage rule"))),
@@ -1659,8 +1691,19 @@ async function zeigeRegeln(main, parameter) {
           tr("valid from {0}", isoDatum(r.validFrom)),
           h("span", { class: "chip" }, typText),
           giltJetzt && r.id === giltJetzt.id ? h("span", { class: "chip gelb" }, tr("applies now")) : null),
-        h("div", { class: "zeile_neben" }, tr("{0} · Limit {1} h", betragText, hm(r.capMinutes)))),
+        h("div", { class: "zeile_neben" }, `${betragText} · ${r.payout === "ALL" ? tr("All worked hours")
+          : r.payout === "FIXED" ? tr("always {0} h", hm(r.capMinutes)) : tr("Limit {0} h", hm(r.capMinutes))}`)),
       h("div", { class: "aktionen" },
+        h("button", { class: "btn-weise btn-klein", type: "button", onclick: () => {
+          bearbeitet = r.id;
+          feldGueltig.value = r.validFrom;
+          feldTyp.value = r.type;
+          feldBetrag.value = euroEingabe(r.amountCents);
+          feldGrenze.value = String(r.capMinutes / 60);
+          feldAuszahlung.value = r.payout || "LIMIT";
+          zeigeAuszahlung();
+          neuesRegelFormular.scrollIntoView({ behavior: "smooth" });
+        } }, tr("Change")),
         h("button", {
           class: "btn-gefahr btn-klein",
           type: "button",
@@ -1685,9 +1728,25 @@ async function zeigeRegeln(main, parameter) {
     h("option", { value: "SALARY" }, tr("Monthly salary")));
   const feldBetrag = h("input", { type: "text", inputmode: "decimal", placeholder: euroEingabe(1420), required: true });
   const feldGrenze = h("input", { type: "text", inputmode: "decimal", value: giltJetzt ? String(giltJetzt.capMinutes / 60) : "160", required: true });
+  const AUSZAHLUNG = {
+    LIMIT: [tr("Worked hours up to a limit"), tr("You are paid the hours you worked, up to the limit. More hours go to the overtime account, fewer hours mean less pay.")],
+    FIXED: [tr("Always the same hours"), tr("You are paid the same hours every month. More hours go to the overtime account, missing hours become minus hours.")],
+    ALL: [tr("All worked hours"), tr("Every hour you worked is paid. Nothing goes to the overtime account.")],
+  };
+  const feldAuszahlung = h("select", {}, Object.entries(AUSZAHLUNG).map(([wert, [name]]) => h("option", { value: wert }, name)));
+  feldAuszahlung.value = (giltJetzt && giltJetzt.payout) || "LIMIT";
+  const auszahlungHinweis = h("p", { class: "unter" });
+  const grenzeBox = feld(tr("Paid hours per month"), feldGrenze);
+  const zeigeAuszahlung = () => {
+    leerUndFuell(auszahlungHinweis, AUSZAHLUNG[feldAuszahlung.value][1]);
+    grenzeBox.hidden = feldAuszahlung.value === "ALL";
+  };
+  feldAuszahlung.addEventListener("change", zeigeAuszahlung);
+  zeigeAuszahlung();
+  let bearbeitet = null; // Id der Regel, die gerade geändert wird
 
   const neuesRegelFormular = h("div", { class: "karte" },
-    h("h2", {}, tr("New rule")),
+    h("h2", {}, tr("Enter wage")),
     h("p", { class: "unter" }, tr("A rule applies from its date until the next one begins. Older months stay correct.")),
     fehlerBox,
     h("form", { onsubmit: async (event) => {
@@ -1705,13 +1764,15 @@ async function zeigeRegeln(main, parameter) {
         return;
       }
       try {
-        const regelId = uuid();
+        // Pro Tag kann nur eine Regel beginnen.
+        const regelId = bearbeitet || loehn.find((r) => r.validFrom === feldGueltig.value)?.id || uuid();
         await changeSichern("wage", regelId, {
           id: regelId,
           validFrom: feldGueltig.value,
           type: feldTyp.value,
           amountCents: cents,
           capMinutes: capMinuten,
+          payout: feldAuszahlung.value,
         });
         zeigeRoute();
       } catch (e) {
@@ -1722,9 +1783,10 @@ async function zeigeRegeln(main, parameter) {
       h("div", { class: "feld-reihe" },
         feld(tr("Valid from"), feldGueltig),
         feld(tr("Type"), feldTyp),
-        feld(tr("Amount ({0})", waehrungszeichen()), feldBetrag, tr("For hourly wage, the amount per hour; for monthly salary, the amount per month.")),
-        feld(tr("Limit (h/month)"), feldGrenze, tr("Hours paid out per month at most."))),
-      h("button", { class: "btn", type: "submit" }, tr("Create rule"))));
+        feld(tr("Amount ({0})", waehrungszeichen()), feldBetrag, tr("For hourly wage, the amount per hour; for monthly salary, the amount per month."))),
+      h("div", { class: "feld-reihe" }, feld(tr("What is paid out?"), feldAuszahlung), grenzeBox),
+      auszahlungHinweis,
+      h("div", { class: "knopf_reihe" }, h("button", { class: "btn", type: "submit" }, tr("Save")))));
 
   leerUndFuell(main,
     seitenkopf(tr("Wage & rules")),
@@ -1915,8 +1977,8 @@ async function zeigeEinstellungen(main, parameter) {
         pwFehler.hidden = false;
       }
     } },
-      feld(tr("Current password"), feldAktuell),
-      feld(tr("New password"), feldNeu, tr("At least 10 characters.")),
+      feld(tr("Current password"), mitAuge(feldAktuell)),
+      feld(tr("New password"), mitAuge(feldNeu), tr("At least 10 characters.")),
       h("button", { class: "btn", type: "submit" }, tr("Change password"))));
 
   /* ----- Angemeldete Geräte ----- */
@@ -2417,7 +2479,8 @@ async function zeigeHeute(main) {
 
   const plan = !laufend ? vergesseneSchicht(jetzt) : null;
   const vergessen = plan && localStorage.getItem("ze-vergessen-weg") !== heute ? vergessenKarte(plan) : null;
-  leerUndFuell(main, seitenkopf(tr("Today")), vergessen, karte, liste);
+  leerUndFuell(main, seitenkopf(tr("Today")),
+    h("div", { class: "spalten" }, h("div", {}, vergessen, karte, liste), monatsKarte()));
 }
 
 /* ==================== Arbeitsplan, automatische Pause, Krank/Urlaub ==================== */
@@ -2500,7 +2563,7 @@ function vergessenKarte(plan) {
       } }, tr("I did not work today"))));
 }
 
-/** Name einer Abwesenheit; HOLIDAY ist ein berechneter bezahlter Feiertag. */
+/** Name einer Abwesenheit. */
 function abwesenheitName(art) {
   return art === "SICK" ? tr("Sick") : art === "HOLIDAY" ? tr("Public holiday") : tr("Vacation");
 }
@@ -2526,7 +2589,7 @@ function abwesenheitZeile(a) {
 }
 
 /**
- * Krank oder Urlaub für einen Tag oder Zeitraum. Ein einzelner Tag gilt immer,
+ * Krank, Urlaub oder Feiertag für einen Tag oder Zeitraum. Ein einzelner Tag gilt immer,
  * bei mehreren Tagen nur Arbeitstage laut Plan (ohne Plan: Montag bis Samstag).
  * Stunden leer = laut Arbeitsplan. Wie AppController.addAbsences in der App.
  */
@@ -2536,20 +2599,21 @@ function abwesenheitDialog(startIso, startArt) {
   const hatPlan = (einst.schedule || []).length > 0;
   const art = h("select", {},
     h("option", { value: "SICK", selected: startArt === "SICK" }, tr("Sick")),
-    h("option", { value: "VACATION", selected: startArt !== "SICK" }, tr("Vacation")));
+    h("option", { value: "VACATION", selected: startArt !== "SICK" }, tr("Vacation")),
+    h("option", { value: "HOLIDAY" }, tr("Public holiday")));
   const feldVon = h("input", { type: "date", required: true, value: startIso });
   const feldBis = h("input", { type: "date", required: true, value: startIso });
   feldVon.addEventListener("change", () => { if (feldBis.value < feldVon.value) feldBis.value = feldVon.value; });
   const feldStunden = h("input", { type: "text", inputmode: "decimal", placeholder: hatPlan ? tr("empty = per work schedule") : tr("e.g. 6 or 6:30") });
   const feldNotiz = h("input", { type: "text", placeholder: "optional" });
 
-  const dialog = h("dialog", { "aria-label": tr("Sick or vacation") },
-    h("h2", {}, tr("Sick or vacation")),
+  const dialog = h("dialog", { "aria-label": tr("Sick, vacation or holiday") },
+    h("h2", {}, tr("Sick, vacation or holiday")),
     fehlerBox,
     h("form", {},
       h("div", { class: "feld-reihe" }, feld(tr("Type"), art), feld(tr("From"), feldVon), feld(tr("To"), feldBis)),
       h("div", { class: "feld-reihe" },
-        feld(tr("Hours per day"), feldStunden, tr("Counts as worked time, since illness and vacation are paid.")),
+        feld(tr("Hours per day"), feldStunden, tr("Counts as worked time, since illness, vacation and public holidays are paid.")),
         feld(tr("Note"), feldNotiz)),
       h("div", { class: "dialog_knoepfe" },
         h("button", { class: "btn-weise", type: "button", onclick: () => dialog.close() }, tr("Cancel")),
@@ -2587,7 +2651,7 @@ function abwesenheitDialog(startIso, startArt) {
         await changeSichern("absence", id, { id, date: iso, kind: art.value, minutes: minuten, note: feldNotiz.value.trim() });
       }
       dialog.close();
-      meldung(art.value === "SICK" ? tr("Sick day recorded.") : tr("Vacation recorded."));
+      meldung(art.value === "SICK" ? tr("Sick day recorded.") : art.value === "HOLIDAY" ? tr("Public holiday recorded.") : tr("Vacation recorded."));
       zeigeRoute();
     } catch (e) {
       zeigeFehler_(e.message);

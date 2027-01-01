@@ -166,7 +166,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { controller.deleteAdjustment(id) }
     }
 
-    fun saveWageRule(validFrom: String, type: WageType, amountInput: String, capHoursInput: String) {
+    fun saveWageRule(id: String?, validFrom: String, type: WageType, amountInput: String, capHoursInput: String, payout: de.zeiterfassung.shared.Payout) {
         viewModelScope.launch {
             val cents = Format.parseMoney(amountInput)
             if (cents == null) {
@@ -178,7 +178,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _messages.emit(tr("Please enter the limit in hours (e.g. 35)."))
                 return@launch
             }
-            val error = controller.saveWageRule(validFrom, type, cents, cap)
+            val error = controller.saveWageRule(id, validFrom, type, cents, cap, payout)
             if (error != null) _messages.emit(error)
         }
     }
@@ -253,7 +253,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val error = controller.addAbsences(fromIso, toIso, kind, minutes, note)
-            _messages.emit(error ?: if (kind == de.zeiterfassung.shared.AbsenceKind.SICK) tr("Sick day recorded.") else tr("Vacation recorded."))
+            _messages.emit(
+                error ?: when (kind) {
+                    de.zeiterfassung.shared.AbsenceKind.SICK -> tr("Sick day recorded.")
+                    de.zeiterfassung.shared.AbsenceKind.VACATION -> tr("Vacation recorded.")
+                    de.zeiterfassung.shared.AbsenceKind.HOLIDAY -> tr("Public holiday recorded.")
+                }
+            )
         }
     }
 
@@ -300,11 +306,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun login(serverUrl: String, username: String, password: String, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
-            if (serverUrl.isBlank() || username.isBlank() || password.isBlank()) {
+            val keepLogin = state.value.loggedIn && username.isBlank() && password.isBlank()
+            if (serverUrl.isBlank() || !keepLogin && (username.isBlank() || password.isBlank())) {
                 _messages.emit(tr("Please specify address, username, and password."))
                 return@launch
             }
-            val error = controller.login(serverUrl, username, password)
+            val error = if (keepLogin) controller.changeAddress(serverUrl) else controller.login(serverUrl, username, password)
             if (error == null) onSuccess()
             _messages.emit(error ?: tr("Signed in. Device token saved securely."))
         }
