@@ -1112,6 +1112,9 @@ async function zeigeKalender(main, parameter) {
   if (tagParam && /^\d{4}-\d{2}-\d{2}$/.test(tagParam)) zustand.gewaehlterTag = tagParam;
   const tag = zustand.gewaehlterTag;
 
+  // Ohne Verbindung bleibt der Kalender benutzbar, nur der Fortschritt fehlt.
+  const fortschritt = await api(`/api/v1/month/${ym}`).catch(() => null);
+
   const nachTag = schichtenNachTag(zustand.dataset.schichten);
 
   // Monatsraster (7 Spalten, Wochenbeginn nach Land).
@@ -1179,6 +1182,7 @@ async function zeigeKalender(main, parameter) {
     seitenkopf(tr("Calendar"), umnavigator(monthName(ym),
       () => { location.hash = `#kalender?ym=${ymVerschiebe(ym, -1)}&tag=${heuteIso()}`; },
       () => { location.hash = `#kalender?ym=${ymVerschiebe(ym, 1)}&tag=${heuteIso()}`; })),
+    fortschritt ? h("section", { class: "karte zahlkarte monat_karte" }, monatsFortschritt(fortschritt.summary)) : null,
     h("div", { class: "karte" }, h("div", { class: "kalender_raster" }, zellen)),
     detail);
 }
@@ -1401,25 +1405,32 @@ function stundenBalken(s) {
     h("div", { class: "gelb", style: `width:${(Math.max(0, s.toAccountMinutes) / ganz) * 100}%` }));
 }
 
+/** Stunden des Monats, Balken bis zur Grenze und was noch fehlt oder darüber ist. */
+function monatsFortschritt(s) {
+  const grenze = s.capMinutes || null;
+  const offen = grenze - s.totalMinutes;
+  const [text, klasse] = !grenze ? [s.wageType ? "" : tr("no wage rule yet"), "gedaempft"]
+    : s.toAccountMinutes > 0 ? [tr("Target reached · {0} h overtime", signedHm(s.toAccountMinutes)), "konto_text"]
+    : offen <= 0 ? [tr("Target reached"), "ok"]
+    : s.toAccountMinutes < 0 ? [tr("Minus hours: {0} h", hm(-s.toAccountMinutes)), "warn"]
+    : s.closed ? [tr("{0} h short", hm(offen)), "warn"]
+    : [tr("{0} h to go", hm(offen)), "gedaempft"];
+  return [
+    h("p", { class: "zahl_gross tnum" }, hm(s.totalMinutes), h("small", {}, ` h ${grenze ? tr("of {0} h", hm(grenze)) : ""}`)),
+    grenze ? stundenBalken(s) : null,
+    h("p", { class: klasse }, text),
+  ];
+}
+
 /** Fortschritt eines Monats wie in der App; die Pfeile blättern nur in dieser Karte. */
 function monatsKarte() {
   const karte = h("section", { class: "karte zahlkarte monat_karte", "aria-label": tr("This month") });
   const zeige = async (ym) => {
     let s;
     try { s = (await api(`/api/v1/month/${ym}`)).summary; } catch (e) { zeigeFehler(karte, e); return; }
-    const grenze = s.capMinutes || null;
-    const offen = grenze - s.totalMinutes;
-    const [text, klasse] = !grenze ? [s.wageType ? "" : tr("no wage rule yet"), "gedaempft"]
-      : s.toAccountMinutes > 0 ? [tr("Target reached · {0} h overtime", signedHm(s.toAccountMinutes)), "konto_text"]
-      : offen <= 0 ? [tr("Target reached"), "ok"]
-      : s.toAccountMinutes < 0 ? [tr("Minus hours: {0} h", hm(-s.toAccountMinutes)), "warn"]
-      : s.closed ? [tr("{0} h short", hm(offen)), "warn"]
-      : [tr("{0} h to go", hm(offen)), "gedaempft"];
     leerUndFuell(karte,
       umnavigator(monthName(ym), () => zeige(ymVerschiebe(ym, -1)), ym < heuteYm() ? () => zeige(ymVerschiebe(ym, 1)) : null),
-      h("p", { class: "zahl_gross tnum" }, hm(s.totalMinutes), h("small", {}, ` h ${grenze ? tr("of {0} h", hm(grenze)) : ""}`)),
-      grenze ? stundenBalken(s) : null,
-      h("p", { class: klasse }, text));
+      monatsFortschritt(s));
   };
   zeige(heuteYm());
   return karte;

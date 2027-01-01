@@ -124,8 +124,6 @@ fun TodayScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifier)
 private fun MonatsKarte(dataset: Dataset, calc: Calculator, now: Long) {
     var zurueck by rememberSaveable { mutableIntStateOf(0) }
     val ym = YearMonth.from(calc.dateOf(now)).minusMonths(zurueck.toLong())
-    val m = calc.month(dataset, ym, now)
-    val cap = m.capMinutes?.takeIf { it > 0 }
     val grau = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -142,36 +140,45 @@ private fun MonatsKarte(dataset: Dataset, calc: Calculator, now: Long) {
                     Icon(painterResource(R.drawable.ic_chevron), contentDescription = tr("Next month"))
                 }
             }
-            Column(Modifier.padding(end = 12.dp)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(stundenText(Format.hm(m.totalMinutes)), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-                    if (cap != null) Text(
-                        tr("of {0} h", Format.hm(cap)),
-                        style = MaterialTheme.typography.bodyLarge, color = grau,
-                        modifier = Modifier.padding(start = 8.dp, bottom = 5.dp),
-                    )
-                }
-                if (cap != null) {
-                    Spacer(Modifier.height(10.dp))
-                    StundenBalken(m)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        when {
-                            m.toAccountMinutes > 0 -> tr("Target reached · {0} h overtime", Format.signedHm(m.toAccountMinutes))
-                            m.totalMinutes >= cap -> tr("Target reached")
-                            m.toAccountMinutes < 0 -> tr("Minus hours: {0} h", Format.hm(-m.toAccountMinutes))
-                            m.closed -> tr("{0} h short", Format.hm(cap - m.totalMinutes))
-                            else -> tr("{0} h to go", Format.hm(cap - m.totalMinutes))
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = when {
-                            m.toAccountMinutes > 0 -> kontoText()
-                            m.closed && m.totalMinutes < cap -> fehlbetragColor()
-                            else -> grau
-                        },
-                    )
-                }
-            }
+            MonatsFortschritt(dataset, calc, ym, now, Modifier.padding(end = 12.dp))
+        }
+    }
+}
+
+/** Stunden des Monats, Balken bis zur Grenze und was noch fehlt oder darüber ist. */
+@Composable
+internal fun MonatsFortschritt(dataset: Dataset, calc: Calculator, ym: YearMonth, now: Long, modifier: Modifier = Modifier) {
+    val m = calc.month(dataset, ym, now)
+    val cap = m.capMinutes?.takeIf { it > 0 }
+    val grau = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(stundenText(Format.hm(m.totalMinutes)), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+            if (cap != null) Text(
+                tr("of {0} h", Format.hm(cap)),
+                style = MaterialTheme.typography.bodyLarge, color = grau,
+                modifier = Modifier.padding(start = 8.dp, bottom = 5.dp),
+            )
+        }
+        if (cap != null) {
+            Spacer(Modifier.height(10.dp))
+            StundenBalken(m)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                when {
+                    m.toAccountMinutes > 0 -> tr("Target reached · {0} h overtime", Format.signedHm(m.toAccountMinutes))
+                    m.totalMinutes >= cap -> tr("Target reached")
+                    m.toAccountMinutes < 0 -> tr("Minus hours: {0} h", Format.hm(-m.toAccountMinutes))
+                    m.closed -> tr("{0} h short", Format.hm(cap - m.totalMinutes))
+                    else -> tr("{0} h to go", Format.hm(cap - m.totalMinutes))
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = when {
+                    m.toAccountMinutes > 0 -> kontoText()
+                    m.closed && m.totalMinutes < cap -> fehlbetragColor()
+                    else -> grau
+                },
+            )
         }
     }
 }

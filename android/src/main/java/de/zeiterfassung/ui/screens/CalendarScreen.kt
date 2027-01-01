@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.zeiterfassung.shared.Calculator
 import de.zeiterfassung.shared.Countries
 import de.zeiterfassung.shared.Format
@@ -98,6 +99,8 @@ fun CalendarScreen(vm: AppViewModel, state: UiState, modifier: Modifier = Modifi
             )
             TextButton(onClick = { month = month.plusMonths(1) }) { Text("›", fontSize = 30.sp) }
         }
+        val now by vm.ticker.collectAsStateWithLifecycle()
+        MonatsFortschritt(state.dataset, calc, month, now, Modifier.padding(horizontal = 12.dp))
 
         if (overlaps.isNotEmpty()) {
             Card(
